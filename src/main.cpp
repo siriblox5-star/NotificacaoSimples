@@ -7,21 +7,58 @@
 
 using namespace geode::prelude;
 
-static CCMenuItemSpriteExtra* makeToggleBtn(const char* label, const char* key, CCObject* target, SEL_MenuHandler sel) {
-    bool on = Mod::get()->getSavedValue<bool>(key, false);
-    auto text = std::string(label) + (on ? ": ON" : ": OFF");
-    return CCMenuItemSpriteExtra::create(
-        ButtonSprite::create(text.c_str(), "bigFont.fnt", "GJ_button_01.png", 0.6f),
-        target, sel
-    );
+constexpr float PW = 170.f;
+
+static ccColor3B switchColor(bool on) {
+    return on ? ccc3(80, 220, 80) : ccc3(110, 110, 110);
 }
 
-static void flipToggle(CCObject* sender, const char* label, const char* key) {
+static CCMenuItemSpriteExtra* makeSwitch(const char* key, CCObject* target, SEL_MenuHandler sel) {
+    bool on = Mod::get()->getSavedValue<bool>(key, false);
+    auto node = CCNode::create();
+    node->setContentSize({46.f, 22.f});
+    node->setAnchorPoint({0.5f, 0.5f});
+
+    auto track = CCScale9Sprite::create("square02_001.png");
+    track->setContentSize({46.f, 22.f});
+    track->setPosition({23.f, 11.f});
+    track->setColor(switchColor(on));
+    track->setTag(1);
+    node->addChild(track);
+
+    auto knob = CCScale9Sprite::create("square02_001.png");
+    knob->setContentSize({18.f, 18.f});
+    knob->setPosition({on ? 35.f : 11.f, 11.f});
+    knob->setTag(2);
+    node->addChild(knob);
+
+    return CCMenuItemSpriteExtra::create(node, target, sel);
+}
+
+static void flipSwitch(CCObject* sender, const char* key) {
     bool now = !Mod::get()->getSavedValue<bool>(key, false);
     Mod::get()->setSavedValue(key, now);
     auto btn = static_cast<CCMenuItemSpriteExtra*>(sender);
-    auto spr = static_cast<ButtonSprite*>(btn->getNormalImage());
-    spr->setString((std::string(label) + (now ? ": ON" : ": OFF")).c_str());
+    auto node = btn->getNormalImage();
+    if (auto track = static_cast<CCScale9Sprite*>(node->getChildByTag(1))) {
+        track->setColor(switchColor(now));
+    }
+    if (auto knob = node->getChildByTag(2)) {
+        knob->stopAllActions();
+        knob->runAction(CCEaseExponentialOut::create(
+            CCMoveTo::create(0.15f, ccp(now ? 35.f : 11.f, 11.f))
+        ));
+    }
+}
+
+static void addRow(CCMenu* menu, const char* label, CCMenuItemSpriteExtra* sw, float labelX, float swX, float y) {
+    auto lbl = CCLabelBMFont::create(label, "bigFont.fnt");
+    lbl->setScale(0.45f);
+    lbl->setAnchorPoint({0.f, 0.5f});
+    lbl->setPosition({labelX, y});
+    menu->addChild(lbl);
+    sw->setPosition({swX, y});
+    menu->addChild(sw);
 }
 
 class ModMenuPopup : public Popup {
@@ -34,17 +71,20 @@ protected:
         menu->setPosition({160.f, 120.f});
         m_mainLayer->addChild(menu);
 
-        auto n = makeToggleBtn("Noclip", "noclip", this, menu_selector(ModMenuPopup::onNoclip));
-        n->setPosition({0.f, 40.f});
-        menu->addChild(n);
-
-        auto s = makeToggleBtn("Speedhack", "speedhack", this, menu_selector(ModMenuPopup::onSpeed));
-        s->setPosition({0.f, -20.f});
-        menu->addChild(s);
+        addRow(menu, "Noclip",
+            makeSwitch("noclip", this, menu_selector(ModMenuPopup::onNoclip)),
+            -110.f, 85.f, 45.f);
+        addRow(menu, "Speedhack",
+            makeSwitch("speedhack", this, menu_selector(ModMenuPopup::onSpeed)),
+            -110.f, 85.f, 5.f);
+        addRow(menu, "Hitboxes",
+            makeSwitch("hitboxes", this, menu_selector(ModMenuPopup::onHitbox)),
+            -110.f, 85.f, -35.f);
         return true;
     }
-    void onNoclip(CCObject* sender) { flipToggle(sender, "Noclip", "noclip"); }
-    void onSpeed(CCObject* sender) { flipToggle(sender, "Speedhack", "speedhack"); }
+    void onNoclip(CCObject* s) { flipSwitch(s, "noclip"); }
+    void onSpeed(CCObject* s) { flipSwitch(s, "speedhack"); }
+    void onHitbox(CCObject* s) { flipSwitch(s, "hitboxes"); }
 
 public:
     static ModMenuPopup* create() {
@@ -89,34 +129,36 @@ class $modify(LunarPause, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
         auto win = CCDirector::get()->getWinSize();
-        constexpr float W = 150.f, H = 110.f;
+        constexpr float H = 140.f;
 
         auto panel = CCNode::create();
-        panel->setPosition({-W, win.height / 2});
+        panel->setPosition({-PW, win.height / 2});
 
         auto bg = CCScale9Sprite::create("square02_001.png");
-        bg->setContentSize({W, H});
+        bg->setContentSize({PW, H});
         bg->setOpacity(190);
-        bg->setPosition({W / 2, 0.f});
+        bg->setPosition({PW / 2, 0.f});
         panel->addChild(bg);
 
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         panel->addChild(menu);
 
-        auto n = makeToggleBtn("Noclip", "noclip", this, menu_selector(LunarPause::onNoclip));
-        n->setPosition({W / 2, 25.f});
-        menu->addChild(n);
-
-        auto s = makeToggleBtn("Speedhack", "speedhack", this, menu_selector(LunarPause::onSpeed));
-        s->setPosition({W / 2, -25.f});
-        menu->addChild(s);
+        addRow(menu, "Noclip",
+            makeSwitch("noclip", this, menu_selector(LunarPause::onNoclip)),
+            12.f, PW - 36.f, 40.f);
+        addRow(menu, "Speedhack",
+            makeSwitch("speedhack", this, menu_selector(LunarPause::onSpeed)),
+            12.f, PW - 36.f, 0.f);
+        addRow(menu, "Hitboxes",
+            makeSwitch("hitboxes", this, menu_selector(LunarPause::onHitbox)),
+            12.f, PW - 36.f, -40.f);
 
         auto tab = CCMenuItemSpriteExtra::create(
             ButtonSprite::create(">", "bigFont.fnt", "GJ_button_02.png", 0.5f),
             this, menu_selector(LunarPause::onTab)
         );
-        tab->setPosition({W + 16.f, 0.f});
+        tab->setPosition({PW + 16.f, 0.f});
         menu->addChild(tab);
 
         m_fields->panel = panel;
@@ -124,12 +166,13 @@ class $modify(LunarPause, PauseLayer) {
         this->addChild(panel, 100);
     }
 
-    void onNoclip(CCObject* sender) { flipToggle(sender, "Noclip", "noclip"); }
-    void onSpeed(CCObject* sender) { flipToggle(sender, "Speedhack", "speedhack"); }
+    void onNoclip(CCObject* s) { flipSwitch(s, "noclip"); }
+    void onSpeed(CCObject* s) { flipSwitch(s, "speedhack"); }
+    void onHitbox(CCObject* s) { flipSwitch(s, "hitboxes"); }
 
     void onTab(CCObject*) {
         m_fields->open = !m_fields->open;
-        float x = m_fields->open ? 10.f : -150.f;
+        float x = m_fields->open ? 10.f : -PW;
         float y = m_fields->panel->getPositionY();
         m_fields->panel->stopAllActions();
         m_fields->panel->runAction(
@@ -141,9 +184,27 @@ class $modify(LunarPause, PauseLayer) {
 };
 
 class $modify(LunarPlayLayer, PlayLayer) {
+    struct Fields {
+        bool wasOn = false;
+    };
+
     void destroyPlayer(PlayerObject* player, GameObject* obj) {
         if (Mod::get()->getSavedValue<bool>("noclip", false)) return;
         PlayLayer::destroyPlayer(player, obj);
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        bool on = Mod::get()->getSavedValue<bool>("hitboxes", false);
+        if (on) {
+            m_isDebugDrawEnabled = true;
+            if (m_debugDrawNode) m_debugDrawNode->setVisible(true);
+            this->updateDebugDraw();
+        } else if (m_fields->wasOn) {
+            m_isDebugDrawEnabled = false;
+            if (m_debugDrawNode) m_debugDrawNode->setVisible(false);
+        }
+        m_fields->wasOn = on;
     }
 };
 
