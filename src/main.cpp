@@ -173,6 +173,7 @@ class $modify(LunarPause, PauseLayer) {
             this, menu_selector(LunarPause::onHitbox),
             12.f, PW - 34.f, H / 2.f - 40.f);
 
+        // Único botão que abre e fecha o painel
         auto tab = CCMenuItemSpriteExtra::create(
             ButtonSprite::create(">", "bigFont.fnt", "GJ_button_02.png", 0.5f),
             this, menu_selector(LunarPause::onTogglePanel)
