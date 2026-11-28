@@ -1,9 +1,9 @@
 {
   "geode": "4.0.0",
   "gd": {
-    "android": "2.2074"
+    "android": "2.2091"
   },
-  "version": "v1.0.0",
+  "version": "v2.0.0",
   "id": "siriblox5-star.notificacao_simples",
   "name": "NotificacaoSimples",
   "developer": "siriblox5-star",
