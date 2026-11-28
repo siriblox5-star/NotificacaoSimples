@@ -20,8 +20,13 @@ jobs:
 
       - name: Install Geode CLI
         run: |
-          curl -sSL https://geode-sdk.org/install-cli.sh | bash
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          set -e
+          TAG=$(curl -sL https://api.github.com/repos/geode-sdk/cli/releases/latest | grep -m 1 '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+          curl -sSL "https://github.com/geode-sdk/cli/releases/download/${TAG}/geode-cli-${TAG}-linux-x86_64.tar.gz" -o geode-cli.tar.gz
+          tar -xzf geode-cli.tar.gz
+          chmod +x geode
+          sudo mv geode /usr/local/bin/
+          geode --version
 
       - name: Setup Geode SDK
         run: geode sdk install v6.0.0
