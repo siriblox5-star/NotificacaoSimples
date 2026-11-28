@@ -13,7 +13,7 @@
 using namespace geode::prelude;
 
 // ==========================================
-// CONFIGURAÇÕES
+// CONFIG
 // ==========================================
 
 constexpr float SPEEDHACK_MULT = 1.25f;
@@ -22,15 +22,11 @@ static constexpr ccColor3B GD_NATIVE_COLOR = {
     255, 255, 255
 };
 
-static constexpr float MENU_WIDTH = 380.f;
-static constexpr float MENU_HEIGHT = 220.f;
-
 // ==========================================
-// SISTEMA DE TOGGLES
+// TOGGLE STORAGE
 // ==========================================
 
-static std::unordered_map<std::string, bool>&
-sessionToggleMap() {
+static std::unordered_map<std::string, bool>& sessionToggleMap() {
     static std::unordered_map<std::string, bool> map;
     return map;
 }
@@ -39,33 +35,23 @@ static bool getToggleState(const char* key) {
     auto& map = sessionToggleMap();
 
     auto it = map.find(key);
-
     if (it != map.end()) {
         return it->second;
     }
 
-    bool saved = Mod::get()->getSavedValue<bool>(
-        key, false
-    );
+    bool value = Mod::get()->getSavedValue<bool>(key, false);
+    map[key] = value;
 
-    map[key] = saved;
-
-    return saved;
+    return value;
 }
 
-static void setToggleState(
-    const char* key,
-    bool value
-) {
+static void setToggleState(const char* key, bool value) {
     sessionToggleMap()[key] = value;
-
-    Mod::get()->setSavedValue<bool>(
-        key, value
-    );
+    Mod::get()->setSavedValue<bool>(key, value);
 }
 
 // ==========================================
-// CRIAÇÃO DOS TOGGLES
+// TOGGLE CREATION
 // ==========================================
 
 static CCMenuItemToggler* makeGDToggle(
@@ -73,39 +59,33 @@ static CCMenuItemToggler* makeGDToggle(
     CCObject* target,
     SEL_MenuHandler selector
 ) {
-    bool enabled = getToggleState(key);
-
-    auto offSprite = CCSprite::createWithSpriteFrameName(
+    auto offSpr = CCSprite::createWithSpriteFrameName(
         "GJ_checkOff_001.png"
     );
 
-    auto onSprite = CCSprite::createWithSpriteFrameName(
+    auto onSpr = CCSprite::createWithSpriteFrameName(
         "GJ_checkOn_001.png"
     );
 
-    if (!offSprite || !onSprite) {
-        return nullptr;
-    }
+    if (!offSpr || !onSpr) return nullptr;
 
     auto toggler = CCMenuItemToggler::create(
-        offSprite,
-        onSprite,
+        offSpr,
+        onSpr,
         target,
         selector
     );
 
-    if (!toggler) {
-        return nullptr;
-    }
+    if (!toggler) return nullptr;
 
-    toggler->toggle(enabled);
+    toggler->toggle(getToggleState(key));
     toggler->setScale(0.75f);
 
     return toggler;
 }
 
 // ==========================================
-// SINCRONIZAÇÃO DOS TOGGLES
+// SYNC TOGGLES
 // ==========================================
 
 static void syncAllToggles(
@@ -113,39 +93,32 @@ static void syncAllToggles(
     bool state
 ) {
     auto scene = CCDirector::get()->getRunningScene();
-
     if (!scene) return;
 
     std::function<void(CCNode*)> walk =
         [&](CCNode* node) {
             if (!node) return;
 
-            if (auto toggler =
-                typeinfo_cast<CCMenuItemToggler*>(node)) {
+            auto toggler =
+                typeinfo_cast<CCMenuItemToggler*>(node);
 
-                auto obj = toggler->getUserObject(
-                    "toggle-key"
-                );
+            if (toggler) {
+                auto obj = toggler->getUserObject("toggle-key");
 
-                if (auto str = typeinfo_cast<CCString*>(obj)) {
-                    if (str->getCString() == std::string(key)) {
-                        toggler->toggle(state);
-                    }
+                auto str = typeinfo_cast<CCString*>(obj);
+
+                if (str && str->getCString() == std::string(key)) {
+                    toggler->toggle(state);
                 }
             }
 
             auto children = node->getChildren();
-
             if (!children) return;
 
-            for (unsigned int i = 0;
-                 i < children->count(); i++) {
-
-                walk(
-                    static_cast<CCNode*>(
-                        children->objectAtIndex(i)
-                    )
-                );
+            for (unsigned int i = 0; i < children->count(); i++) {
+                walk(static_cast<CCNode*>(
+                    children->objectAtIndex(i)
+                ));
             }
         };
 
@@ -153,7 +126,7 @@ static void syncAllToggles(
 }
 
 // ==========================================
-// ENCONTRAR PLAYLAYER
+// FIND PLAYLAYER
 // ==========================================
 
 static PlayLayer* findPlayLayer(CCNode* node) {
@@ -164,18 +137,15 @@ static PlayLayer* findPlayLayer(CCNode* node) {
     }
 
     auto children = node->getChildren();
-
     if (!children) return nullptr;
 
-    for (unsigned int i = 0;
-         i < children->count(); i++) {
+    for (unsigned int i = 0; i < children->count(); i++) {
+        auto child = static_cast<CCNode*>(
+            children->objectAtIndex(i)
+        );
 
-        if (auto result = findPlayLayer(
-            static_cast<CCNode*>(
-                children->objectAtIndex(i)
-            )
-        )) {
-            return result;
+        if (auto found = findPlayLayer(child)) {
+            return found;
         }
     }
 
@@ -183,7 +153,7 @@ static PlayLayer* findPlayLayer(CCNode* node) {
 }
 
 // ==========================================
-// APLICAR EFEITOS
+// APPLY EFFECTS
 // ==========================================
 
 static void applyToggleEffectNow(
@@ -191,12 +161,10 @@ static void applyToggleEffectNow(
     bool enabled
 ) {
     auto scene = CCDirector::get()->getRunningScene();
-
     if (!scene) return;
 
     if (std::string(key) == "hitboxes") {
         auto pl = findPlayLayer(scene);
-
         if (!pl) return;
 
         pl->m_isDebugDrawEnabled = enabled;
@@ -216,29 +184,33 @@ static void applyToggleEffectNow(
 }
 
 // ==========================================
-// EVENTO DOS TOGGLES
+// TOGGLE CALLBACK
 // ==========================================
 
 static void handleGDToggle(
     CCObject* sender,
     const char* key
 ) {
-    if (!sender) return;
+    auto toggler =
+        typeinfo_cast<CCMenuItemToggler*>(sender);
 
-    bool now = !getToggleState(key);
+    if (!toggler) return;
 
+    // Obtém o estado depois do clique.
+    bool now = toggler->isOn();
+
+    // Salva imediatamente.
     setToggleState(key, now);
 
-    // Sincroniza todas as cópias do botão.
-    // Não alternar o botão do sender novamente.
-
+    // Atualiza todos os botões.
     syncAllToggles(key, now);
 
+    // Aplica o efeito.
     applyToggleEffectNow(key, now);
 }
 
 // ==========================================
-// LINHAS DO MENU
+// ADD ROW
 // ==========================================
 
 static void addGDRow(
@@ -256,13 +228,12 @@ static void addGDRow(
         "bigFont.fnt"
     );
 
-    if (!lbl) return;
-
-    lbl->setScale(0.45f);
-    lbl->setAnchorPoint({0.f, 0.5f});
-    lbl->setPosition({labelX, y});
-
-    menu->addChild(lbl);
+    if (lbl) {
+        lbl->setScale(0.45f);
+        lbl->setAnchorPoint({0.f, 0.5f});
+        lbl->setPosition({labelX, y});
+        menu->addChild(lbl);
+    }
 
     auto toggler = makeGDToggle(
         key,
@@ -278,12 +249,11 @@ static void addGDRow(
     );
 
     toggler->setPosition({toggleX, y});
-
     menu->addChild(toggler);
 }
 
 // ==========================================
-// TEXTO DAS ABAS
+// TAB HINT
 // ==========================================
 
 static void addTabHint(
@@ -302,7 +272,6 @@ static void addTabHint(
         titleLabel->setScale(0.52f);
         titleLabel->setAnchorPoint({0.f, 0.5f});
         titleLabel->setPosition({x, y + 18.f});
-
         parent->addChild(titleLabel);
     }
 
@@ -315,13 +284,12 @@ static void addTabHint(
         subtitleLabel->setScale(0.75f);
         subtitleLabel->setAnchorPoint({0.f, 0.5f});
         subtitleLabel->setPosition({x, y - 10.f});
-
         parent->addChild(subtitleLabel);
     }
 }
 
 // ==========================================
-// LUNAR MENU POPUP
+// LUNAR MENU
 // ==========================================
 
 class ModMenuPopup : public Popup {
@@ -350,14 +318,11 @@ protected:
     int m_selectedTab = 0;
 
     // ======================================
-    // INICIALIZAÇÃO
+    // INIT
     // ======================================
 
     bool init() override {
-        if (!Popup::init(
-            MENU_WIDTH,
-            MENU_HEIGHT
-        )) {
+        if (!Popup::init(380.f, 220.f)) {
             return false;
         }
 
@@ -366,13 +331,10 @@ protected:
         constexpr float SIDE_W = 116.f;
         constexpr float LIST_H = 156.f;
         constexpr float ROW_H = 44.f;
-
         constexpr float SIDE_X = 14.f;
         constexpr float SIDE_Y = 20.f;
 
-        // ==================================
-        // FUNDO LATERAL
-        // ==================================
+        // MAIN SIDE BACKGROUND
 
         auto sideBg = CCScale9Sprite::create(
             "square02_001.png"
@@ -380,24 +342,18 @@ protected:
 
         if (sideBg) {
             sideBg->setContentSize({
-                SIDE_W,
-                LIST_H
+                SIDE_W, LIST_H
             });
 
             sideBg->setColor(GD_NATIVE_COLOR);
             sideBg->setOpacity(175);
             sideBg->setAnchorPoint({0.f, 0.f});
-            sideBg->setPosition({
-                SIDE_X,
-                SIDE_Y
-            });
+            sideBg->setPosition({SIDE_X, SIDE_Y});
 
             m_mainLayer->addChild(sideBg, 1);
         }
 
-        // ==================================
-        // FUNDO DO CONTEÚDO
-        // ==================================
+        // CONTENT BACKGROUND
 
         auto contentBg = CCScale9Sprite::create(
             "square02_001.png"
@@ -405,42 +361,33 @@ protected:
 
         if (contentBg) {
             contentBg->setContentSize({
-                224.f,
-                LIST_H
+                224.f, LIST_H
             });
 
             contentBg->setColor(GD_NATIVE_COLOR);
             contentBg->setOpacity(175);
             contentBg->setAnchorPoint({0.f, 0.f});
-            contentBg->setPosition({
-                138.f,
-                SIDE_Y
-            });
+            contentBg->setPosition({138.f, SIDE_Y});
 
             m_mainLayer->addChild(contentBg, 1);
         }
 
-        // ==================================
-        // MENU DAS ABAS
-        // ==================================
+        // TAB MENU
 
         auto tabMenu = CCMenu::create();
-
         tabMenu->setPosition({0.f, 0.f});
 
         m_mainLayer->addChild(tabMenu, 6);
 
         for (int i = 0; i < TAB_COUNT; i++) {
-
             float rowY =
                 SIDE_Y + LIST_H
                 - (i + 0.5f) * ROW_H
                 - 12.f;
 
-            float centerX =
-                SIDE_X + SIDE_W / 2.f;
+            float centerX = SIDE_X + SIDE_W / 2.f;
 
-            // BORDA BRANCA
+            // TAB BORDER
 
             auto border = CCScale9Sprite::create(
                 "square02_001.png"
@@ -448,64 +395,49 @@ protected:
 
             if (border) {
                 border->setContentSize({
-                    SIDE_W - 4.f,
-                    38.f
+                    SIDE_W - 4.f, 38.f
                 });
 
-                border->setColor(
-                    GD_NATIVE_COLOR
-                );
-
-                border->setOpacity(240);
-
-                border->setPosition({
-                    centerX,
-                    rowY
+                border->setColor({
+                    255, 255, 255
                 });
+
+                border->setOpacity(230);
+                border->setPosition({centerX, rowY});
 
                 m_mainLayer->addChild(border, 2);
-
                 m_tabBorders[i] = border;
             }
 
-            // FUNDO BRANCO DAS ABAS
+            // BLUE TAB BACKGROUND
+            // No black tab background.
 
             auto bg = CCScale9Sprite::create(
-                "square02_001.png"
+                "GJ_button_02.png"
             );
 
             if (bg) {
                 bg->setContentSize({
-                    SIDE_W - 8.f,
-                    34.f
+                    SIDE_W - 8.f, 34.f
                 });
 
-                // Nunca usar preto nas abas.
                 bg->setColor({
-                    255,
-                    255,
-                    255
+                    255, 255, 255
                 });
 
-                bg->setOpacity(190);
-
-                bg->setPosition({
-                    centerX,
-                    rowY
-                });
+                bg->setOpacity(255);
+                bg->setPosition({centerX, rowY});
 
                 m_mainLayer->addChild(bg, 3);
-
                 m_tabBgs[i] = bg;
             }
 
-            // ÁREA CLICÁVEL
+            // CLICK AREA
 
             auto hitLayer = CCNode::create();
 
             hitLayer->setContentSize({
-                SIDE_W - 8.f,
-                34.f
+                SIDE_W - 8.f, 34.f
             });
 
             auto btn = CCMenuItemSpriteExtra::create(
@@ -517,15 +449,11 @@ protected:
             );
 
             btn->setTag(i);
-
-            btn->setPosition({
-                centerX,
-                rowY
-            });
+            btn->setPosition({centerX, rowY});
 
             tabMenu->addChild(btn);
 
-            // TEXTO
+            // TAB LABEL
 
             auto lbl = CCLabelBMFont::create(
                 m_tabNames[i],
@@ -544,7 +472,7 @@ protected:
                 m_mainLayer->addChild(lbl, 5);
             }
 
-            // PÁGINA
+            // PAGE
 
             auto page = CCNode::create();
 
@@ -559,14 +487,13 @@ protected:
         }
 
         // ==================================
-        // LEVEL
+        // LEVEL PAGE
         // ==================================
 
         auto levelMenu = CCMenu::create();
 
         levelMenu->setPosition({
-            104.f,
-            0.f
+            104.f, 0.f
         });
 
         m_pages[0]->addChild(levelMenu);
@@ -577,9 +504,7 @@ protected:
             "noclip",
             this,
             menu_selector(ModMenuPopup::onNoclip),
-            -96.f,
-            84.f,
-            40.f
+            -96.f, 84.f, 40.f
         );
 
         addGDRow(
@@ -588,9 +513,7 @@ protected:
             "speedhack",
             this,
             menu_selector(ModMenuPopup::onSpeed),
-            -96.f,
-            84.f,
-            0.f
+            -96.f, 84.f, 0.f
         );
 
         addGDRow(
@@ -599,13 +522,11 @@ protected:
             "hitboxes",
             this,
             menu_selector(ModMenuPopup::onHitbox),
-            -96.f,
-            84.f,
-            -40.f
+            -96.f, 84.f, -40.f
         );
 
         // ==================================
-        // UNIVERSAL
+        // UNIVERSAL PAGE
         // ==================================
 
         addTabHint(
@@ -617,7 +538,7 @@ protected:
         );
 
         // ==================================
-        // BOT
+        // BOT PAGE
         // ==================================
 
         addTabHint(
@@ -628,15 +549,13 @@ protected:
             6.f
         );
 
-        // ABA INICIAL
-
         setActiveTab(0);
 
         return true;
     }
 
     // ======================================
-    // TROCAR ABA
+    // ACTIVE TAB
     // ======================================
 
     void setActiveTab(int idx) {
@@ -647,20 +566,15 @@ protected:
         m_selectedTab = idx;
 
         for (int i = 0; i < TAB_COUNT; i++) {
-
             bool active = (i == idx);
 
             if (m_pages[i]) {
                 m_pages[i]->setVisible(active);
             }
 
-            // TODAS AS ABAS BRANCAS
-
             if (m_tabBgs[i]) {
                 m_tabBgs[i]->setColor({
-                    255,
-                    255,
-                    255
+                    255, 255, 255
                 });
 
                 m_tabBgs[i]->setOpacity(
@@ -670,24 +584,20 @@ protected:
 
             if (m_tabBorders[i]) {
                 m_tabBorders[i]->setColor({
-                    255,
-                    255,
-                    255
+                    255, 255, 255
                 });
 
                 m_tabBorders[i]->setOpacity(
-                    active ? 240 : 150
+                    active ? 255 : 180
                 );
 
-                m_tabBorders[i]->setVisible(
-                    true
-                );
+                m_tabBorders[i]->setVisible(true);
             }
         }
     }
 
     // ======================================
-    // EVENTO DAS ABAS
+    // TAB CALLBACK
     // ======================================
 
     void onSelectTab(CCObject* sender) {
@@ -697,7 +607,7 @@ protected:
     }
 
     // ======================================
-    // EVENTOS DOS TOGGLES
+    // TOGGLE CALLBACKS
     // ======================================
 
     void onNoclip(CCObject* sender) {
@@ -723,13 +633,12 @@ public:
         }
 
         delete ret;
-
         return nullptr;
     }
 };
 
 // ==========================================
-// MENU PRINCIPAL DO GEOMETRY DASH
+// MAIN MENU BUTTON
 // ==========================================
 
 class $modify(LunarMenuLayer, MenuLayer) {
@@ -767,12 +676,10 @@ class $modify(LunarMenuLayer, MenuLayer) {
             auto menu = CCMenu::create();
 
             menu->setPosition({
-                30.f,
-                30.f
+                30.f, 30.f
             });
 
             menu->addChild(btn);
-
             this->addChild(menu);
         }
 
@@ -785,7 +692,7 @@ class $modify(LunarMenuLayer, MenuLayer) {
 };
 
 // ==========================================
-// PAUSE MENU
+// PAUSE MENU BUTTON
 // ==========================================
 
 class $modify(LunarPause, PauseLayer) {
@@ -796,11 +703,7 @@ class $modify(LunarPause, PauseLayer) {
         auto win = CCDirector::get()->getWinSize();
 
         auto menu = CCMenu::create();
-
-        menu->setPosition({
-            0.f,
-            0.f
-        });
+        menu->setPosition({0.f, 0.f});
 
         this->addChild(menu, 100);
 
@@ -842,9 +745,7 @@ class $modify(LunarPlayLayer, PlayLayer) {
         bool wasOn = false;
     };
 
-    // ======================================
     // NOCLIP
-    // ======================================
 
     void destroyPlayer(
         PlayerObject* player,
@@ -854,37 +755,26 @@ class $modify(LunarPlayLayer, PlayLayer) {
             return;
         }
 
-        PlayLayer::destroyPlayer(
-            player,
-            obj
-        );
+        PlayLayer::destroyPlayer(player, obj);
     }
 
-    // ======================================
     // HITBOXES
-    // ======================================
 
     void postUpdate(float dt) {
-
         PlayLayer::postUpdate(dt);
 
-        bool enabled = getToggleState(
-            "hitboxes"
-        );
+        bool enabled = getToggleState("hitboxes");
 
         if (enabled) {
-
             m_isDebugDrawEnabled = true;
 
             if (m_debugDrawNode) {
                 m_debugDrawNode->setVisible(true);
             }
 
-            // Atualiza o desenho enquanto estiver ligado.
             updateDebugDraw();
-
-        } else if (m_fields->wasOn) {
-
+        }
+        else if (m_fields->wasOn) {
             m_isDebugDrawEnabled = false;
 
             if (m_debugDrawNode) {
@@ -904,17 +794,12 @@ class $modify(LunarPlayLayer, PlayLayer) {
 class $modify(LunarScheduler, CCScheduler) {
 
     void update(float dt) {
+        bool enabled = getToggleState("speedhack");
 
-        bool speedOn = getToggleState(
-            "speedhack"
-        );
-
-        float multiplier = speedOn
+        float multiplier = enabled
             ? SPEEDHACK_MULT
             : 1.f;
 
-        CCScheduler::update(
-            dt * multiplier
-        );
+        CCScheduler::update(dt * multiplier);
     }
 };
