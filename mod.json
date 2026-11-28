@@ -1,11 +1,9 @@
 {
-  "geode": "4.0.0",
-  "gd": {
-    "android": "2.2091"
-  },
-  "version": "v2.0.0",
-  "id": "siriblox5-star.notificacao_simples",
+  "geode": "6.0.0",
+  "gd": { "android": "2.2091", "win": "2.2081" },
+  "id": "seuusuario.notificacaosimples",
   "name": "NotificacaoSimples",
-  "developer": "siriblox5-star",
-  "description": "Mod simples de notificações para o Geometry Dash."
+  "version": "v1.0.0",
+  "developer": "SeuNome",
+  "description": "Mostra uma notificação simples ao abrir o menu."
 }
