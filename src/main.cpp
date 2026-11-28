@@ -48,7 +48,6 @@ static void syncAllToggles(const char* key, bool state) {
 
 static void handleGDToggle(CCObject* sender, const char* key) {
     auto toggler = static_cast<CCMenuItemToggler*>(sender);
-    // O CCMenuItemToggler alterna o seu estado visual antes de disparar o callback
     bool now = !toggler->isToggled();
     Mod::get()->setSavedValue(key, now);
     syncAllToggles(key, now);
@@ -149,7 +148,6 @@ class $modify(LunarPause, PauseLayer) {
         auto win = CCDirector::get()->getWinSize();
         constexpr float H = 140.f;
 
-        // Painel que desliza para abrir e fechar
         auto panel = CCNode::create();
         panel->setPosition({-PW, win.height / 2.f});
 
@@ -175,7 +173,6 @@ class $modify(LunarPause, PauseLayer) {
             this, menu_selector(LunarPause::onHitbox),
             12.f, PW - 34.f, H / 2.f - 40.f);
 
-        // Único botão para abrir/fechar o panel
         auto tab = CCMenuItemSpriteExtra::create(
             ButtonSprite::create(">", "bigFont.fnt", "GJ_button_02.png", 0.5f),
             this, menu_selector(LunarPause::onTogglePanel)
