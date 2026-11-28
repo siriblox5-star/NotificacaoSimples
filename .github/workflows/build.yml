@@ -70,3 +70,43 @@ jobs:
           PROFILE_DIR="$HOME/.local/share/Geode/profile"
           mkdir -p "$PROFILE_DIR"
           geode profile add --name Default "$PROFILE_DIR" android64 || geode profile add --name Default "$PROFILE_DIR"
+          geode sdk install v6.0.0
+
+          SDK_PATH=$(python3 - << 'EOF'
+          import os
+
+          candidates = []
+          for base in [os.path.expanduser("~"), "/home/runner", "/root", "/usr/local"]:
+              if not os.path.exists(base):
+                  continue
+              for root, dirs, files in os.walk(base):
+                  depth = root.replace(base, "").count(os.sep)
+                  if depth > 5:
+                      dirs[:] = []
+                      continue
+                  if "CMakeLists.txt" in files and "geode" in root.lower() and "sdk" in root.lower():
+                      candidates.append(root)
+
+          print("Candidatos SDK:", candidates, flush=True)
+          chosen = candidates[0] if candidates else ""
+          print("CHOSEN_SDK=" + chosen, flush=True)
+          EOF
+          )
+          CHOSEN_SDK=$(echo "$SDK_PATH" | sed -n 's/^CHOSEN_SDK=//p' | tail -n 1)
+          echo "SDK encontrado: $CHOSEN_SDK"
+          if [ -n "$CHOSEN_SDK" ]; then
+            echo "GEODE_SDK=$CHOSEN_SDK" >> $GITHUB_ENV
+          fi
+
+      - name: Build for Android (arm64)
+        run: |
+          set -e
+          rm -rf build
+          echo "GEODE_SDK atual: $GEODE_SDK"
+          geode build --platform android64
+
+      - name: Upload .geode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotificacaoSimples-android64
+          path: build/*.geode
