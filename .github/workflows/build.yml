@@ -65,7 +65,10 @@ jobs:
           geode --version
 
       - name: Setup Geode SDK
-        run: geode sdk install v6.0.0
+        run: |
+          set -e
+          yes "" | geode config setup || true
+          geode sdk install v6.0.0
 
       - name: Build for Android (arm64)
         run: geode build --platform android64
