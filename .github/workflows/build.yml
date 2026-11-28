@@ -66,18 +66,3 @@ jobs:
 
       - name: Setup Geode SDK
         run: |
-          set -e
-          PROFILE_DIR="$HOME/.local/share/Geode/profile"
-          SDK_DIR="$HOME/.local/share/Geode/sdk"
-          mkdir -p "$PROFILE_DIR" "$SDK_DIR"
-          geode profile add --name Default "$PROFILE_DIR" android64 || geode profile add --name Default "$PROFILE_DIR"
-          geode sdk install v6.0.0
-
-      - name: Build for Android (arm64)
-        run: geode build --platform android64
-
-      - name: Upload .geode artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NotificacaoSimples-android64
-          path: build/*.geode
