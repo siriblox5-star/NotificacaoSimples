@@ -6,6 +6,7 @@
 #include <Geode/ui/Popup.hpp>
 #include <functional>
 #include <string>
+#include <unordered_map>
 
 using namespace geode::prelude;
 
@@ -14,11 +15,28 @@ constexpr float SPEEDHACK_MULT = 1.25f;
 // Cor nativa do GD (square02_001.png sem tint escuro/preto)
 static constexpr ccColor3B GD_NATIVE_COLOR = {255, 255, 255};
 
+// Cache estatico em memoria da sessao para que fechar e reabrir o painel
+// leia sempre o estado atualizado mesmo que setSavedValue nao persista em certas builds
+static std::unordered_map<std::string, bool>& sessionToggleMap() {
+    static std::unordered_map<std::string, bool> s_map;
+    return s_map;
+}
+
 static bool getToggleState(const char* key) {
-    return Mod::get()->getSavedValue<bool>(key, false);
+    std::string k(key);
+    auto& m = sessionToggleMap();
+    auto it = m.find(k);
+    if (it != m.end()) {
+        return it->second;
+    }
+    bool saved = Mod::get()->getSavedValue<bool>(key, false);
+    m[k] = saved;
+    return saved;
 }
 
 static void setToggleState(const char* key, bool value) {
+    std::string k(key);
+    sessionToggleMap()[k] = value;
     Mod::get()->setSavedValue<bool>(key, value);
     Mod::get()->save();
 }
@@ -96,8 +114,8 @@ static void applyToggleEffectNow(const char* key, bool now) {
 
 static void handleGDToggle(CCObject* sender, const char* key) {
     auto toggler = static_cast<CCMenuItemToggler*>(sender);
-    bool currentSaved = getToggleState(key);
-    bool now = !currentSaved;
+    bool current = getToggleState(key);
+    bool now = !current;
 
     setToggleState(key, now);
     if (toggler) {
