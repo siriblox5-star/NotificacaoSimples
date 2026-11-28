@@ -1,12 +1,12 @@
 {
-    "geode": "6.0.0",
-    "gd": {
-        "android": "2.2091",
-        "win": "2.2091"
-    },
-    "version": "v1.0.0",
-    "id": "seuusuario.lunar_menu",
-    "name": "Lunar Menu",
-    "developer": "SeuUsuario",
-    "description": "Menu com alternadores no estilo do GD e painel deslizante no PauseLayer."
+  "geode": "6.0.0",
+  "gd": {
+    "android": "2.2091",
+    "win": "2.2091"
+  },
+  "version": "v1.0.0",
+  "id": "seuusuario.lunar_menu",
+  "name": "Lunar Menu",
+  "developer": "SeuUsuario",
+  "description": "Menu com alternadores no estilo do GD e painel deslizante no PauseLayer."
 }
