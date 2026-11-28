@@ -11,10 +11,10 @@ using namespace geode::prelude;
 
 constexpr float SPEEDHACK_MULT = 1.25f;
 
-// Cores nativas em tom castanho do Geometry Dash (sem fundo preto)
-static constexpr ccColor3B GD_PANEL_BROWN = {161, 88, 44};
-static constexpr ccColor3B GD_TAB_ACTIVE = {194, 114, 62};
-static constexpr ccColor3B GD_TAB_INACTIVE = {132, 69, 33};
+// Tons em verde limao para os paineis e abas
+static constexpr ccColor3B LIME_PANEL_BG = {120, 214, 48};
+static constexpr ccColor3B LIME_TAB_ACTIVE = {166, 245, 76};
+static constexpr ccColor3B LIME_TAB_INACTIVE = {84, 162, 32};
 
 static CCMenuItemToggler* makeGDToggle(const char* key, CCObject* target, SEL_MenuHandler sel) {
     bool on = Mod::get()->getSavedValue<bool>(key, false);
@@ -121,7 +121,7 @@ protected:
 
         auto sideBg = CCScale9Sprite::create("square02_001.png");
         sideBg->setContentSize({SIDE_W, LIST_H});
-        sideBg->setColor(GD_PANEL_BROWN);
+        sideBg->setColor(LIME_PANEL_BG);
         sideBg->setOpacity(255);
         sideBg->setAnchorPoint({0.f, 0.f});
         sideBg->setPosition({SIDE_X, SIDE_Y});
@@ -129,7 +129,7 @@ protected:
 
         auto contentBg = CCScale9Sprite::create("square02_001.png");
         contentBg->setContentSize({224.f, LIST_H});
-        contentBg->setColor(GD_PANEL_BROWN);
+        contentBg->setColor(LIME_PANEL_BG);
         contentBg->setOpacity(255);
         contentBg->setAnchorPoint({0.f, 0.f});
         contentBg->setPosition({138.f, SIDE_Y});
@@ -213,12 +213,12 @@ protected:
             bool active = (i == idx);
             if (m_pages[i]) m_pages[i]->setVisible(active);
             if (m_tabBgs[i]) {
-                m_tabBgs[i]->setColor(active ? GD_TAB_ACTIVE : GD_TAB_INACTIVE);
+                m_tabBgs[i]->setColor(active ? LIME_TAB_ACTIVE : LIME_TAB_INACTIVE);
                 m_tabBgs[i]->setOpacity(255);
             }
             if (m_tabBorders[i]) {
                 m_tabBorders[i]->setVisible(active);
-                m_tabBorders[i]->setOpacity(active ? 240 : 0);
+                m_tabBorders[i]->setOpacity(240);
             }
         }
     }
@@ -271,7 +271,7 @@ class $modify(LunarPause, PauseLayer) {
         PauseLayer::customSetup();
         auto win = CCDirector::get()->getWinSize();
 
-        // Apenas o botao que abre o menu (sem coluna lateral de checkboxes/botoes)
+        // Apenas o botao que abre o menu
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         this->addChild(menu, 100);
