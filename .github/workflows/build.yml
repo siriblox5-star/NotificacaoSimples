@@ -35,7 +35,7 @@ jobs:
           chosen = None
           for a in assets:
               name = a["name"].lower()
-              if ("linux" in name or "ubuntu" in name) and ("x86_64" in name or "x64" in name or "amd64" in name):
+              if "linux" in name and "arm" not in name and "aarch64" not in name:
                   chosen = a
                   break
 
@@ -75,4 +75,3 @@ jobs:
         with:
           name: NotificacaoSimples-android64
           path: build/*.geode
-
