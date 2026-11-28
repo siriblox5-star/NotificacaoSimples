@@ -9,5 +9,5 @@ jobs:
   build:
     uses: geode-sdk/build-geode-mod/.github/workflows/build.yml@main
     with:
-      platforms: [ android64 ]
+      platforms: '["android64"]'
       geode: v6.0.0
