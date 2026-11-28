@@ -1,4 +1,4 @@
-name: Build Mod
+name: Build Geode Mod
 
 on:
   push:
@@ -6,20 +6,19 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: geode-sdk/build-geode-mod@main
+      - name: Build Geode Mod (Android 64-bit)
+        uses: geode-sdk/build-geode-mod@main
         with:
-          sdk: v6.0.0
-          bindings: geode-sdk/bindings
-          bindings-ref: main
-          combine: false
-          target: Android64
+          platform: android64
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: NotificacaoSimples_Android64
+          name: LunarMenu-Android64
           path: "**/*.geode"
