@@ -1,69 +1,3 @@
-name: Build Android Mod
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
-
-jobs:
-  build-android:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Configure Android NDK
-        run: |
-          NDK_DIR=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
-          echo "ANDROID_NDK_HOME=$NDK_DIR" >> $GITHUB_ENV
-          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> $GITHUB_ENV
-
-      - name: Install Geode CLI
-        run: |
-          set -e
-          python3 - << 'EOF'
-          import json, urllib.request, subprocess, os, shutil
-
-          req = urllib.request.Request(
-              "https://api.github.com/repos/geode-sdk/cli/releases/latest",
-              headers={"User-Agent": "github-actions"}
-          )
-          data = json.loads(urllib.request.urlopen(req).read().decode())
-          assets = data.get("assets", [])
-          print("Arquivos disponíveis:", [a["name"] for a in assets])
-
-          chosen = None
-          for a in assets:
-              name = a["name"].lower()
-              if "linux" in name and "arm" not in name and "aarch64" not in name:
-                  chosen = a
-                  break
-
-          assert chosen is not None, "Nenhum pacote Linux x86_64 encontrado na release."
-          url = chosen["browser_download_url"]
-          fname = chosen["name"]
-          print("Baixando:", url)
-          urllib.request.urlretrieve(url, fname)
-
-          if fname.endswith(".zip"):
-              subprocess.run(["unzip", "-o", fname], check=True)
-          else:
-              subprocess.run(["tar", "-xf", fname], check=True)
-
-          found_bin = None
-          for root, _, files in os.walk("."):
-              if "geode" in files:
-                  candidate = os.path.join(root, "geode")
-                  if os.path.isfile(candidate):
-                      found_bin = candidate
-                      break
-
-          assert found_bin is not None, "Binário geode não encontrado após extrair."
-          os.chmod(found_bin, 0o755)
-          shutil.move(found_bin, "/usr/local/bin/geode")
-          EOF
-          geode --version
-
       - name: Setup Geode SDK
         run: |
           set -e
@@ -72,41 +6,28 @@ jobs:
           geode profile add --name Default "$PROFILE_DIR" android64 || geode profile add --name Default "$PROFILE_DIR"
           geode sdk install v6.0.0
 
-          SDK_PATH=$(python3 - << 'EOF'
+          CHOSEN_SDK=$(python3 - << 'EOF'
           import os
 
-          candidates = []
-          for base in [os.path.expanduser("~"), "/home/runner", "/root", "/usr/local"]:
+          matches = []
+          for base in ["/home/runner", "/root", "/usr/local", "/opt", "/tmp"]:
               if not os.path.exists(base):
                   continue
-              for root, dirs, files in os.walk(base):
-                  depth = root.replace(base, "").count(os.sep)
-                  if depth > 5:
-                      dirs[:] = []
-                      continue
-                  if "CMakeLists.txt" in files and "geode" in root.lower() and "sdk" in root.lower():
-                      candidates.append(root)
+              for root, _, files in os.walk(base):
+                  if "GeodeConfig.cmake" in files:
+                      matches.append(root)
+                  elif "CMakeLists.txt" in files and "geode" in root.lower():
+                      matches.append(root)
 
-          print("Candidatos SDK:", candidates, flush=True)
-          chosen = candidates[0] if candidates else ""
-          print("CHOSEN_SDK=" + chosen, flush=True)
+          print("Encontrados:", matches, flush=True)
+          for path in matches:
+              if "sdk" in path.lower() or "geode" in path.lower():
+                  print(path)
+                  break
           EOF
           )
-          CHOSEN_SDK=$(echo "$SDK_PATH" | sed -n 's/^CHOSEN_SDK=//p' | tail -n 1)
+          CHOSEN_SDK=$(echo "$CHOSEN_SDK" | tail -n 1)
           echo "SDK encontrado: $CHOSEN_SDK"
           if [ -n "$CHOSEN_SDK" ]; then
             echo "GEODE_SDK=$CHOSEN_SDK" >> $GITHUB_ENV
           fi
-
-      - name: Build for Android (arm64)
-        run: |
-          set -e
-          rm -rf build
-          echo "GEODE_SDK atual: $GEODE_SDK"
-          geode build --platform android64
-
-      - name: Upload .geode artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NotificacaoSimples-android64
-          path: build/*.geode
