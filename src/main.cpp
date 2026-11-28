@@ -11,10 +11,28 @@ using namespace geode::prelude;
 
 constexpr float SPEEDHACK_MULT = 1.25f;
 
-// Tons em verde limao para os paineis e abas
-static constexpr ccColor3B LIME_PANEL_BG = {120, 214, 48};
-static constexpr ccColor3B LIME_TAB_ACTIVE = {166, 245, 76};
-static constexpr ccColor3B LIME_TAB_INACTIVE = {84, 162, 32};
+// Tons em verde limao para os paineis laterais, area de conteudo e abas (sem fundo preto)
+static constexpr ccColor3B LIME_PANEL_BG = {115, 212, 42};
+static constexpr ccColor3B LIME_CONTENT_BG = {130, 224, 52};
+static constexpr ccColor3B LIME_TAB_ACTIVE = {172, 248, 82};
+static constexpr ccColor3B LIME_TAB_INACTIVE = {80, 158, 28};
+
+// Aplica cor e opacidade de forma recursiva a todos os sprites/CCScale9Sprite de um container
+static void tintNodeTree(CCNode* root, ccColor3B color, GLubyte opacity = 255) {
+    if (!root) return;
+    if (auto s9 = typeinfo_cast<CCScale9Sprite*>(root)) {
+        s9->setColor(color);
+        s9->setOpacity(opacity);
+    } else if (auto spr = typeinfo_cast<CCSprite*>(root)) {
+        spr->setColor(color);
+        spr->setOpacity(opacity);
+    }
+    auto children = root->getChildren();
+    if (!children) return;
+    for (unsigned int i = 0; i < children->count(); ++i) {
+        tintNodeTree(static_cast<CCNode*>(children->objectAtIndex(i)), color, opacity);
+    }
+}
 
 static CCMenuItemToggler* makeGDToggle(const char* key, CCObject* target, SEL_MenuHandler sel) {
     bool on = Mod::get()->getSavedValue<bool>(key, false);
@@ -121,40 +139,39 @@ protected:
 
         auto sideBg = CCScale9Sprite::create("square02_001.png");
         sideBg->setContentSize({SIDE_W, LIST_H});
-        sideBg->setColor(LIME_PANEL_BG);
-        sideBg->setOpacity(255);
         sideBg->setAnchorPoint({0.f, 0.f});
         sideBg->setPosition({SIDE_X, SIDE_Y});
-        m_mainLayer->addChild(sideBg);
+        tintNodeTree(sideBg, LIME_PANEL_BG, 255);
+        m_mainLayer->addChild(sideBg, 1);
 
         auto contentBg = CCScale9Sprite::create("square02_001.png");
         contentBg->setContentSize({224.f, LIST_H});
-        contentBg->setColor(LIME_PANEL_BG);
-        contentBg->setOpacity(255);
         contentBg->setAnchorPoint({0.f, 0.f});
         contentBg->setPosition({138.f, SIDE_Y});
-        m_mainLayer->addChild(contentBg);
+        tintNodeTree(contentBg, LIME_CONTENT_BG, 255);
+        m_mainLayer->addChild(contentBg, 1);
 
         auto tabMenu = CCMenu::create();
         tabMenu->setPosition({0.f, 0.f});
-        m_mainLayer->addChild(tabMenu, 5);
+        m_mainLayer->addChild(tabMenu, 6);
 
         for (int i = 0; i < TAB_COUNT; ++i) {
             float rowY = SIDE_Y + LIST_H - (i + 0.5f) * ROW_H - 12.f;
             float rowCenterX = SIDE_X + SIDE_W / 2.f;
 
+            auto rowBorder = CCScale9Sprite::create("square02_001.png");
+            rowBorder->setContentSize({SIDE_W - 4.f, 38.f});
+            rowBorder->setPosition({rowCenterX, rowY});
+            tintNodeTree(rowBorder, {255, 255, 255}, 240);
+            m_mainLayer->addChild(rowBorder, 2);
+            m_tabBorders[i] = rowBorder;
+
             auto rowBg = CCScale9Sprite::create("square02_001.png");
             rowBg->setContentSize({SIDE_W - 8.f, 34.f});
             rowBg->setPosition({rowCenterX, rowY});
-            m_mainLayer->addChild(rowBg, 2);
+            tintNodeTree(rowBg, LIME_TAB_INACTIVE, 255);
+            m_mainLayer->addChild(rowBg, 3);
             m_tabBgs[i] = rowBg;
-
-            auto rowBorder = CCScale9Sprite::create("square02_001.png");
-            rowBorder->setContentSize({SIDE_W - 4.f, 38.f});
-            rowBorder->setColor({255, 255, 255});
-            rowBorder->setPosition({rowCenterX, rowY});
-            m_mainLayer->addChild(rowBorder, 1);
-            m_tabBorders[i] = rowBorder;
 
             auto hitLayer = CCNode::create();
             hitLayer->setContentSize({SIDE_W - 8.f, 34.f});
@@ -172,11 +189,11 @@ protected:
             lbl->setScale(0.38f);
             lbl->setAnchorPoint({0.f, 0.5f});
             lbl->setPosition({SIDE_X + 18.f, rowY});
-            m_mainLayer->addChild(lbl, 4);
+            m_mainLayer->addChild(lbl, 5);
 
             auto page = CCNode::create();
             page->setPosition({146.f, SIDE_Y + LIST_H / 2.f});
-            m_mainLayer->addChild(page, 3);
+            m_mainLayer->addChild(page, 4);
             m_pages[i] = page;
         }
 
@@ -213,12 +230,11 @@ protected:
             bool active = (i == idx);
             if (m_pages[i]) m_pages[i]->setVisible(active);
             if (m_tabBgs[i]) {
-                m_tabBgs[i]->setColor(active ? LIME_TAB_ACTIVE : LIME_TAB_INACTIVE);
-                m_tabBgs[i]->setOpacity(255);
+                tintNodeTree(m_tabBgs[i], active ? LIME_TAB_ACTIVE : LIME_TAB_INACTIVE, 255);
             }
             if (m_tabBorders[i]) {
                 m_tabBorders[i]->setVisible(active);
-                m_tabBorders[i]->setOpacity(240);
+                tintNodeTree(m_tabBorders[i], {255, 255, 255}, active ? 240 : 0);
             }
         }
     }
