@@ -7,15 +7,7 @@ on:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: Android64
-          - os: windows-latest
-            target: Win
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -24,10 +16,10 @@ jobs:
           sdk: v6.0.0
           bindings: geode-sdk/bindings
           bindings-ref: main
-          combine: true
-          target: ${{ matrix.target }}
+          combine: false
+          target: Android64
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NotificacaoSimples_${{ matrix.target }}
-          path: ./*.geode
+          name: NotificacaoSimples_Android64
+          path: "**/*.geode"
