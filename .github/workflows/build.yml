@@ -40,29 +40,30 @@ jobs:
           CHOSEN_SDK=$(python3 - << 'EOF'
           import os
 
-          best = ""
+          candidates = []
           for base in ["/home/runner", "/root", "/usr/local", "/opt", "/tmp"]:
               if not os.path.exists(base):
                   continue
               for root, dirs, files in os.walk(base):
-                  if root.replace(base, "").count(os.sep) > 6:
+                  if "build" in root.split(os.sep) and "NotificacaoSimples" in root:
                       dirs[:] = []
                       continue
-                  if "CMakeLists.txt" not in files:
-                      continue
-                  cmake_path = os.path.join(root, "CMakeLists.txt")
-                  try:
-                      content = open(cmake_path, "r", encoding="utf-8", errors="ignore").read()
-                  except OSError:
-                      continue
-                  if "setup_geode_mod" in content or "GEODE_SDK_PATH" in content or (
-                      "geode" in root.lower() and "loader" not in root.lower() and "cocos" not in root.lower()
-                  ):
-                      if "v6.0.0" in root or "sdk" in root.lower() or "geode" in root.lower():
-                          if not best or len(root) < len(best):
-                              best = root
+                  for fn in files:
+                      if fn == "CMakeLists.txt" or fn.endswith(".cmake"):
+                          fpath = os.path.join(root, fn)
+                          try:
+                              txt = open(fpath, "r", encoding="utf-8", errors="ignore").read()
+                          except OSError:
+                              continue
+                          if "function(setup_geode_mod)" in txt or "macro(setup_geode_mod)" in txt or "setup_geode_mod(" in txt:
+                              if fn == "CMakeLists.txt":
+                                  candidates.append((0, len(root), root))
+                              else:
+                                  candidates.append((1, len(root), os.path.dirname(root) if os.path.basename(root) == "cmake" else root))
 
-          print(best)
+          candidates.sort()
+          print("Candidatos:", [c[2] for c in candidates], flush=True)
+          print(candidates[0][2] if candidates else "")
           EOF
           )
           CHOSEN_SDK=$(echo "$CHOSEN_SDK" | tail -n 1)
