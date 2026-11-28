@@ -67,10 +67,11 @@ jobs:
       - name: Setup Geode SDK
         run: |
           set -e
-          geode profile add --help || true
+          PROFILE_DIR="$HOME/.local/share/Geode/profile"
           SDK_DIR="$HOME/.local/share/Geode/sdk"
-          mkdir -p "$SDK_DIR"
-          geode sdk install v6.0.0 "$SDK_DIR"
+          mkdir -p "$PROFILE_DIR" "$SDK_DIR"
+          geode profile add --name Default "$PROFILE_DIR" android64 || geode profile add --name Default "$PROFILE_DIR"
+          geode sdk install v6.0.0
 
       - name: Build for Android (arm64)
         run: geode build --platform android64
