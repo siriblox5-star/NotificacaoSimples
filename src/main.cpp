@@ -14,8 +14,17 @@ constexpr float SPEEDHACK_MULT = 1.25f;
 // Cor nativa do GD (square02_001.png sem tint escuro/preto)
 static constexpr ccColor3B GD_NATIVE_COLOR = {255, 255, 255};
 
+static bool getToggleState(const char* key) {
+    return Mod::get()->getSavedValue<bool>(key, false);
+}
+
+static void setToggleState(const char* key, bool value) {
+    Mod::get()->setSavedValue<bool>(key, value);
+    Mod::get()->save();
+}
+
 static CCMenuItemToggler* makeGDToggle(const char* key, CCObject* target, SEL_MenuHandler sel) {
-    bool on = Mod::get()->getSavedValue<bool>(key, false);
+    bool on = getToggleState(key);
 
     auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
     auto onSpr = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
@@ -87,9 +96,13 @@ static void applyToggleEffectNow(const char* key, bool now) {
 
 static void handleGDToggle(CCObject* sender, const char* key) {
     auto toggler = static_cast<CCMenuItemToggler*>(sender);
-    // CCMenuItemToggler ja alterna o estado interno antes de disparar o callback
-    bool now = toggler->isToggled();
-    Mod::get()->setSavedValue(key, now);
+    bool currentSaved = getToggleState(key);
+    bool now = !currentSaved;
+
+    setToggleState(key, now);
+    if (toggler) {
+        toggler->toggle(now);
+    }
     syncAllToggles(key, now);
     applyToggleEffectNow(key, now);
 }
@@ -155,7 +168,6 @@ protected:
         constexpr float SIDE_X = 14.f;
         constexpr float SIDE_Y = 20.f;
 
-        // Painel lateral nativo do GD (square02_001.png sem cor preta)
         auto sideBg = CCScale9Sprite::create("square02_001.png");
         sideBg->setContentSize({SIDE_W, LIST_H});
         sideBg->setColor(GD_NATIVE_COLOR);
@@ -164,7 +176,6 @@ protected:
         sideBg->setPosition({SIDE_X, SIDE_Y});
         m_mainLayer->addChild(sideBg, 1);
 
-        // Area de conteudo nativa do GD (square02_001.png sem cor preta)
         auto contentBg = CCScale9Sprite::create("square02_001.png");
         contentBg->setContentSize({224.f, LIST_H});
         contentBg->setColor(GD_NATIVE_COLOR);
@@ -219,7 +230,6 @@ protected:
             m_pages[i] = page;
         }
 
-        // Aba LEVEL: alternadores principais sincronizados
         auto levelMenu = CCMenu::create();
         levelMenu->setPosition({104.f, 0.f});
         m_pages[0]->addChild(levelMenu);
@@ -234,10 +244,7 @@ protected:
             this, menu_selector(ModMenuPopup::onHitbox),
             -96.f, 84.f, -40.f);
 
-        // Aba UNIVERSAL
         addTabHint(m_pages[1], "UNIVERSAL", "Opcoes gerais do jogo.", 8.f, 6.f);
-
-        // Aba BOT
         addTabHint(m_pages[2], "BOT", "Opcoes de bot e automacao.", 8.f, 6.f);
 
         setActiveTab(0);
@@ -334,13 +341,13 @@ class $modify(LunarPlayLayer, PlayLayer) {
     };
 
     void destroyPlayer(PlayerObject* player, GameObject* obj) {
-        if (Mod::get()->getSavedValue<bool>("noclip", false)) return;
+        if (getToggleState("noclip")) return;
         PlayLayer::destroyPlayer(player, obj);
     }
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
-        bool on = Mod::get()->getSavedValue<bool>("hitboxes", false);
+        bool on = getToggleState("hitboxes");
         if (on) {
             m_isDebugDrawEnabled = true;
             if (m_debugDrawNode) m_debugDrawNode->setVisible(true);
@@ -358,7 +365,7 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
 class $modify(LunarScheduler, CCScheduler) {
     void update(float dt) {
-        bool speedOn = Mod::get()->getSavedValue<bool>("speedhack", false);
+        bool speedOn = getToggleState("speedhack");
         float mult = speedOn ? SPEEDHACK_MULT : 1.f;
         CCScheduler::update(dt * mult);
     }
