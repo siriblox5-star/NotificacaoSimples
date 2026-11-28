@@ -1,9 +1,14 @@
 {
-  "geode": "6.0.0",
-  "gd": { "android": "2.2091", "win": "2.2081" },
-  "id": "seuusuario.notificacaosimples",
-  "name": "NotificacaoSimples",
+  "geode": {
+    "win": "6.0.0",
+    "android": "1.9.1",
+    "mac": "6.0.0",
+    "ios": "1.9.1"
+  },
+  "gd": "2.2091",
   "version": "v1.0.0",
-  "developer": "SeuNome",
-  "description": "Mostra uma notificação simples ao abrir o menu."
+  "id": "seuusuario.lunar_menu",
+  "name": "Lunar Menu",
+  "developer": "SeuUsuario",
+  "description": "Menu com alternadores no estilo do GD e painel deslizante com botão único no PauseLayer (Geode mobile 1.9.1 / PC 6.0.0 / GD 2.2091)."
 }
