@@ -4,6 +4,8 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <functional>
+#include <string>
 
 using namespace geode::prelude;
 
@@ -29,9 +31,8 @@ static void syncAllToggles(const char* key, bool state) {
     std::function<void(CCNode*)> walk = [&](CCNode* node) {
         if (!node) return;
         if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
-            if (toggler->getUserObject("toggle-key")) {
-                auto strObj = static_cast<CCString*>(toggler->getUserObject("toggle-key"));
-                if (strObj && strObj->getCString() == std::string(key)) {
+            if (auto strObj = typeinfo_cast<CCString*>(toggler->getUserObject("toggle-key"))) {
+                if (strObj->getCString() == std::string(key)) {
                     toggler->toggle(state);
                 }
             }
@@ -173,7 +174,7 @@ class $modify(LunarPause, PauseLayer) {
             this, menu_selector(LunarPause::onHitbox),
             12.f, PW - 34.f, H / 2.f - 40.f);
 
-        // Único botão que abre e fecha o painel
+        // Único botão para abrir e fechar o painel deslizante
         auto tab = CCMenuItemSpriteExtra::create(
             ButtonSprite::create(">", "bigFont.fnt", "GJ_button_02.png", 0.5f),
             this, menu_selector(LunarPause::onTogglePanel)
