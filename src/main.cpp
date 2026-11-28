@@ -6,7 +6,6 @@
 #include <Geode/ui/Popup.hpp>
 #include <functional>
 #include <string>
-#include <vector>
 
 using namespace geode::prelude;
 
@@ -79,7 +78,7 @@ static void addGDRow(
 
 static void addTabHint(CCNode* parent, const char* title, const char* subtitle, float x, float y) {
     auto tLbl = CCLabelBMFont::create(title, "bigFont.fnt");
-    tLbl->setScale(0.55f);
+    tLbl->setScale(0.52f);
     tLbl->setAnchorPoint({0.f, 0.5f});
     tLbl->setPosition({x, y + 18.f});
     parent->addChild(tLbl);
@@ -93,20 +92,12 @@ static void addTabHint(CCNode* parent, const char* title, const char* subtitle, 
 
 class ModMenuPopup : public Popup {
 protected:
-    static constexpr int TAB_COUNT = 11;
+    static constexpr int TAB_COUNT = 3;
 
     const char* m_tabNames[TAB_COUNT] = {
         "LEVEL",
         "UNIVERSAL",
-        "CREATOR",
-        "COSMETIC",
-        "SPEEDHACK",
-        "ICON EFFECTS",
-        "LABELS",
-        "SHORTCUTS",
-        "CONFIG",
-        "SEARCH",
-        "FAVOURITES"
+        "BOT"
     };
 
     CCNode* m_pages[TAB_COUNT] = { nullptr };
@@ -115,37 +106,27 @@ protected:
     int m_selectedTab = 0;
 
     bool init() override {
-        if (!Popup::init(420.f, 260.f)) return false;
+        if (!Popup::init(380.f, 220.f)) return false;
         this->setTitle("Lunar Menu");
 
-        constexpr float SIDE_W = 126.f;
-        constexpr float LIST_H = 204.f;
-        constexpr float ROW_H = 18.f;
+        constexpr float SIDE_W = 116.f;
+        constexpr float LIST_H = 156.f;
+        constexpr float ROW_H = 44.f;
         constexpr float SIDE_X = 14.f;
-        constexpr float SIDE_Y = 18.f;
+        constexpr float SIDE_Y = 20.f;
 
         auto sideBg = CCScale9Sprite::create("square02_001.png");
         sideBg->setContentSize({SIDE_W, LIST_H});
-        sideBg->setColor({24, 34, 48});
-        sideBg->setOpacity(225);
+        sideBg->setOpacity(255);
         sideBg->setAnchorPoint({0.f, 0.f});
         sideBg->setPosition({SIDE_X, SIDE_Y});
         m_mainLayer->addChild(sideBg);
 
-        auto sideBorder = CCScale9Sprite::create("square02_001.png");
-        sideBorder->setContentSize({SIDE_W + 4.f, LIST_H + 4.f});
-        sideBorder->setColor({95, 165, 195});
-        sideBorder->setOpacity(160);
-        sideBorder->setAnchorPoint({0.f, 0.f});
-        sideBorder->setPosition({SIDE_X - 2.f, SIDE_Y - 2.f});
-        m_mainLayer->addChild(sideBorder, -1);
-
         auto contentBg = CCScale9Sprite::create("square02_001.png");
-        contentBg->setContentSize({256.f, LIST_H});
-        contentBg->setColor({20, 28, 40});
-        contentBg->setOpacity(195);
+        contentBg->setContentSize({224.f, LIST_H});
+        contentBg->setOpacity(255);
         contentBg->setAnchorPoint({0.f, 0.f});
-        contentBg->setPosition({148.f, SIDE_Y});
+        contentBg->setPosition({138.f, SIDE_Y});
         m_mainLayer->addChild(contentBg);
 
         auto tabMenu = CCMenu::create();
@@ -153,24 +134,24 @@ protected:
         m_mainLayer->addChild(tabMenu, 5);
 
         for (int i = 0; i < TAB_COUNT; ++i) {
-            float rowY = SIDE_Y + LIST_H - (i + 0.5f) * ROW_H;
+            float rowY = SIDE_Y + LIST_H - (i + 0.5f) * ROW_H - 12.f;
             float rowCenterX = SIDE_X + SIDE_W / 2.f;
 
             auto rowBg = CCScale9Sprite::create("square02_001.png");
-            rowBg->setContentSize({SIDE_W - 6.f, ROW_H - 2.f});
+            rowBg->setContentSize({SIDE_W - 8.f, 34.f});
             rowBg->setPosition({rowCenterX, rowY});
             m_mainLayer->addChild(rowBg, 2);
             m_tabBgs[i] = rowBg;
 
             auto rowBorder = CCScale9Sprite::create("square02_001.png");
-            rowBorder->setContentSize({SIDE_W - 2.f, ROW_H + 2.f});
+            rowBorder->setContentSize({SIDE_W - 4.f, 38.f});
             rowBorder->setColor({255, 255, 255});
             rowBorder->setPosition({rowCenterX, rowY});
             m_mainLayer->addChild(rowBorder, 1);
             m_tabBorders[i] = rowBorder;
 
             auto hitLayer = CCNode::create();
-            hitLayer->setContentSize({SIDE_W - 6.f, ROW_H - 2.f});
+            hitLayer->setContentSize({SIDE_W - 8.f, 34.f});
 
             auto btn = CCMenuItemSpriteExtra::create(
                 hitLayer,
@@ -182,43 +163,33 @@ protected:
             tabMenu->addChild(btn);
 
             auto lbl = CCLabelBMFont::create(m_tabNames[i], "bigFont.fnt");
-            lbl->setScale(0.32f);
+            lbl->setScale(0.38f);
             lbl->setAnchorPoint({0.f, 0.5f});
-            lbl->setPosition({SIDE_X + 20.f, rowY});
+            lbl->setPosition({SIDE_X + 18.f, rowY});
             m_mainLayer->addChild(lbl, 4);
 
             auto page = CCNode::create();
-            page->setPosition({156.f, SIDE_Y + LIST_H / 2.f});
+            page->setPosition({146.f, SIDE_Y + LIST_H / 2.f});
             m_mainLayer->addChild(page, 3);
             m_pages[i] = page;
         }
 
-        // Aba LEVEL: alternadores principais sincronizados
         auto levelMenu = CCMenu::create();
-        levelMenu->setPosition({120.f, 0.f});
+        levelMenu->setPosition({104.f, 0.f});
         m_pages[0]->addChild(levelMenu);
 
         addGDRow(levelMenu, "Noclip", "noclip",
             this, menu_selector(ModMenuPopup::onNoclip),
-            -112.f, 92.f, 45.f);
+            -96.f, 84.f, 40.f);
         addGDRow(levelMenu, "Speedhack", "speedhack",
             this, menu_selector(ModMenuPopup::onSpeed),
-            -112.f, 92.f, 5.f);
+            -96.f, 84.f, 0.f);
         addGDRow(levelMenu, "Hitboxes", "hitboxes",
             this, menu_selector(ModMenuPopup::onHitbox),
-            -112.f, 92.f, -35.f);
+            -96.f, 84.f, -40.f);
 
-        // Demais abas do painel lateral
-        addTabHint(m_pages[1], "UNIVERSAL", "Opcoes globais do jogo.", 8.f, 10.f);
-        addTabHint(m_pages[2], "CREATOR", "Ferramentas do editor.", 8.f, 10.f);
-        addTabHint(m_pages[3], "COSMETIC", "Ajustes visuais e temas.", 8.f, 10.f);
-        addTabHint(m_pages[4], "SPEEDHACK", "Controle de velocidade do jogo.", 8.f, 10.f);
-        addTabHint(m_pages[5], "ICON EFFECTS", "Efeitos nos icones e trilhas.", 8.f, 10.f);
-        addTabHint(m_pages[6], "LABELS", "Indicadores na tela de jogo.", 8.f, 10.f);
-        addTabHint(m_pages[7], "SHORTCUTS", "Atalhos rapidos de acao.", 8.f, 10.f);
-        addTabHint(m_pages[8], "CONFIG", "Configuracoes do Lunar Menu.", 8.f, 10.f);
-        addTabHint(m_pages[9], "SEARCH", "Busca rapida de opcoes.", 8.f, 10.f);
-        addTabHint(m_pages[10], "FAVOURITES", "Suas opcoes favoritas.", 8.f, 10.f);
+        addTabHint(m_pages[1], "UNIVERSAL", "Opcoes gerais do jogo.", 8.f, 6.f);
+        addTabHint(m_pages[2], "BOT", "Opcoes de bot e automacao.", 8.f, 6.f);
 
         setActiveTab(0);
         return true;
@@ -232,12 +203,12 @@ protected:
             bool active = (i == idx);
             if (m_pages[i]) m_pages[i]->setVisible(active);
             if (m_tabBgs[i]) {
-                m_tabBgs[i]->setColor(active ? ccColor3B{42, 54, 72} : ccColor3B{18, 25, 36});
-                m_tabBgs[i]->setOpacity(active ? 245 : 195);
+                m_tabBgs[i]->setColor({255, 255, 255});
+                m_tabBgs[i]->setOpacity(active ? 255 : 140);
             }
             if (m_tabBorders[i]) {
                 m_tabBorders[i]->setVisible(active);
-                m_tabBorders[i]->setOpacity(active ? 230 : 0);
+                m_tabBorders[i]->setOpacity(active ? 240 : 0);
             }
         }
     }
@@ -302,7 +273,7 @@ class $modify(LunarPause, PauseLayer) {
 
         auto bg = CCScale9Sprite::create("square02_001.png");
         bg->setContentSize({PW, H});
-        bg->setOpacity(190);
+        bg->setOpacity(255);
         bg->setPosition({PW / 2.f, 0.f});
         panel->addChild(bg);
 
@@ -322,7 +293,6 @@ class $modify(LunarPause, PauseLayer) {
             this, menu_selector(LunarPause::onHitbox),
             12.f, PW - 34.f, H / 2.f - 40.f);
 
-        // Único botão para abrir e fechar o painel deslizante
         auto tab = CCMenuItemSpriteExtra::create(
             ButtonSprite::create(">", "bigFont.fnt", "GJ_button_02.png", 0.5f),
             this, menu_selector(LunarPause::onTogglePanel)
