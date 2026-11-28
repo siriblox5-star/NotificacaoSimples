@@ -68,7 +68,25 @@ jobs:
         run: |
           set -e
           mkdir -p "$HOME/.local/share/Geode/sdk"
-          printf "Default\n$HOME/.local/share/Geode/sdk\n" | geode config setup || true
+          python3 - << 'EOF'
+          import os, json, subprocess
+
+          cfg_dir = os.path.expanduser("~/.local/share/Geode")
+          os.makedirs(cfg_dir, exist_ok=True)
+          cfg_path = os.path.join(cfg_dir, "config.json")
+          if not os.path.exists(cfg_path):
+              data = {
+                  "default-profile": "Default",
+                  "profiles": {
+                      "Default": {
+                          "sdk": os.path.join(cfg_dir, "sdk")
+                      }
+                  }
+              }
+              with open(cfg_path, "w") as f:
+                  json.dump(data, f, indent=2)
+          EOF
+          geode config set sdk "$HOME/.local/share/Geode/sdk" || true
           geode sdk install v6.0.0
 
       - name: Build for Android (arm64)
