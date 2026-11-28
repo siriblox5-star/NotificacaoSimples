@@ -11,28 +11,8 @@ using namespace geode::prelude;
 
 constexpr float SPEEDHACK_MULT = 1.25f;
 
-// Tons em verde limao para os paineis laterais, area de conteudo e abas (sem fundo preto)
-static constexpr ccColor3B LIME_PANEL_BG = {115, 212, 42};
-static constexpr ccColor3B LIME_CONTENT_BG = {130, 224, 52};
-static constexpr ccColor3B LIME_TAB_ACTIVE = {172, 248, 82};
-static constexpr ccColor3B LIME_TAB_INACTIVE = {80, 158, 28};
-
-// Aplica cor e opacidade de forma recursiva a todos os sprites/CCScale9Sprite de um container
-static void tintNodeTree(CCNode* root, ccColor3B color, GLubyte opacity = 255) {
-    if (!root) return;
-    if (auto s9 = typeinfo_cast<CCScale9Sprite*>(root)) {
-        s9->setColor(color);
-        s9->setOpacity(opacity);
-    } else if (auto spr = typeinfo_cast<CCSprite*>(root)) {
-        spr->setColor(color);
-        spr->setOpacity(opacity);
-    }
-    auto children = root->getChildren();
-    if (!children) return;
-    for (unsigned int i = 0; i < children->count(); ++i) {
-        tintNodeTree(static_cast<CCNode*>(children->objectAtIndex(i)), color, opacity);
-    }
-}
+// Cor nativa do GD (square02_001.png sem tint escuro/preto)
+static constexpr ccColor3B GD_NATIVE_COLOR = {255, 255, 255};
 
 static CCMenuItemToggler* makeGDToggle(const char* key, CCObject* target, SEL_MenuHandler sel) {
     bool on = Mod::get()->getSavedValue<bool>(key, false);
@@ -137,18 +117,22 @@ protected:
         constexpr float SIDE_X = 14.f;
         constexpr float SIDE_Y = 20.f;
 
+        // Painel lateral nativo do GD (square02_001.png sem cor preta)
         auto sideBg = CCScale9Sprite::create("square02_001.png");
         sideBg->setContentSize({SIDE_W, LIST_H});
+        sideBg->setColor(GD_NATIVE_COLOR);
+        sideBg->setOpacity(175);
         sideBg->setAnchorPoint({0.f, 0.f});
         sideBg->setPosition({SIDE_X, SIDE_Y});
-        tintNodeTree(sideBg, LIME_PANEL_BG, 255);
         m_mainLayer->addChild(sideBg, 1);
 
+        // Area de conteudo nativa do GD (square02_001.png sem cor preta)
         auto contentBg = CCScale9Sprite::create("square02_001.png");
         contentBg->setContentSize({224.f, LIST_H});
+        contentBg->setColor(GD_NATIVE_COLOR);
+        contentBg->setOpacity(175);
         contentBg->setAnchorPoint({0.f, 0.f});
         contentBg->setPosition({138.f, SIDE_Y});
-        tintNodeTree(contentBg, LIME_CONTENT_BG, 255);
         m_mainLayer->addChild(contentBg, 1);
 
         auto tabMenu = CCMenu::create();
@@ -161,15 +145,15 @@ protected:
 
             auto rowBorder = CCScale9Sprite::create("square02_001.png");
             rowBorder->setContentSize({SIDE_W - 4.f, 38.f});
+            rowBorder->setColor(GD_NATIVE_COLOR);
             rowBorder->setPosition({rowCenterX, rowY});
-            tintNodeTree(rowBorder, {255, 255, 255}, 240);
             m_mainLayer->addChild(rowBorder, 2);
             m_tabBorders[i] = rowBorder;
 
             auto rowBg = CCScale9Sprite::create("square02_001.png");
             rowBg->setContentSize({SIDE_W - 8.f, 34.f});
+            rowBg->setColor(GD_NATIVE_COLOR);
             rowBg->setPosition({rowCenterX, rowY});
-            tintNodeTree(rowBg, LIME_TAB_INACTIVE, 255);
             m_mainLayer->addChild(rowBg, 3);
             m_tabBgs[i] = rowBg;
 
@@ -230,11 +214,13 @@ protected:
             bool active = (i == idx);
             if (m_pages[i]) m_pages[i]->setVisible(active);
             if (m_tabBgs[i]) {
-                tintNodeTree(m_tabBgs[i], active ? LIME_TAB_ACTIVE : LIME_TAB_INACTIVE, 255);
+                m_tabBgs[i]->setColor(GD_NATIVE_COLOR);
+                m_tabBgs[i]->setOpacity(active ? 255 : 135);
             }
             if (m_tabBorders[i]) {
                 m_tabBorders[i]->setVisible(active);
-                tintNodeTree(m_tabBorders[i], {255, 255, 255}, active ? 240 : 0);
+                m_tabBorders[i]->setColor(GD_NATIVE_COLOR);
+                m_tabBorders[i]->setOpacity(active ? 240 : 0);
             }
         }
     }
