@@ -21,47 +21,12 @@ jobs:
       - name: Install Geode CLI
         run: |
           set -e
-          python3 - << 'EOF'
-          import json, urllib.request, subprocess, os, shutil
-
-          req = urllib.request.Request(
-              "https://api.github.com/repos/geode-sdk/cli/releases/latest",
-              headers={"User-Agent": "github-actions"}
-          )
-          data = json.loads(urllib.request.urlopen(req).read().decode())
-          assets = data.get("assets", [])
-          print("Arquivos disponíveis:", [a["name"] for a in assets])
-
-          chosen = None
-          for a in assets:
-              name = a["name"].lower()
-              if "linux" in name and "arm" not in name and "aarch64" not in name:
-                  chosen = a
-                  break
-
-          assert chosen is not None, "Nenhum pacote Linux x86_64 encontrado na release."
-          url = chosen["browser_download_url"]
-          fname = chosen["name"]
-          print("Baixando:", url)
-          urllib.request.urlretrieve(url, fname)
-
-          if fname.endswith(".zip"):
-              subprocess.run(["unzip", "-o", fname], check=True)
-          else:
-              subprocess.run(["tar", "-xf", fname], check=True)
-
-          found_bin = None
-          for root, _, files in os.walk("."):
-              if "geode" in files:
-                  candidate = os.path.join(root, "geode")
-                  if os.path.isfile(candidate):
-                      found_bin = candidate
-                      break
-
-          assert found_bin is not None, "Binário geode não encontrado após extrair."
-          os.chmod(found_bin, 0o755)
-          shutil.move(found_bin, "/usr/local/bin/geode")
-          EOF
+          curl -fSL -o geode-cli.zip "https://github.com/geode-sdk/cli/releases/download/v4.0.2/geode-cli-v4.0.2-linux.zip"
+          unzip -o geode-cli.zip
+          BIN_PATH=$(find . -type f -name "geode" | head -n 1)
+          test -n "$BIN_PATH"
+          chmod +x "$BIN_PATH"
+          mv "$BIN_PATH" /usr/local/bin/geode
           geode --version
 
       - name: Setup Geode SDK
