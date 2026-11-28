@@ -29,7 +29,7 @@ jobs:
         with:
           sdk: v${{ matrix.geode }}
           bindings: geode-sdk/bindings
-          bindings-ref: v${{ matrix.geode }}
+          bindings-ref: main
           combine: true
           target: ${{ matrix.target }}
 
