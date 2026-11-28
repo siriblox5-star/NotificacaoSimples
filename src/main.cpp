@@ -6,6 +6,7 @@
 #include <Geode/ui/Popup.hpp>
 #include <functional>
 #include <string>
+#include <vector>
 
 using namespace geode::prelude;
 
@@ -76,27 +77,174 @@ static void addGDRow(
     menu->addChild(toggler);
 }
 
+static void addTabHint(CCNode* parent, const char* title, const char* subtitle, float x, float y) {
+    auto tLbl = CCLabelBMFont::create(title, "bigFont.fnt");
+    tLbl->setScale(0.55f);
+    tLbl->setAnchorPoint({0.f, 0.5f});
+    tLbl->setPosition({x, y + 18.f});
+    parent->addChild(tLbl);
+
+    auto sLbl = CCLabelBMFont::create(subtitle, "chatFont.fnt");
+    sLbl->setScale(0.75f);
+    sLbl->setAnchorPoint({0.f, 0.5f});
+    sLbl->setPosition({x, y - 10.f});
+    parent->addChild(sLbl);
+}
+
 class ModMenuPopup : public Popup {
 protected:
+    static constexpr int TAB_COUNT = 11;
+
+    const char* m_tabNames[TAB_COUNT] = {
+        "LEVEL",
+        "UNIVERSAL",
+        "CREATOR",
+        "COSMETIC",
+        "SPEEDHACK",
+        "ICON EFFECTS",
+        "LABELS",
+        "SHORTCUTS",
+        "CONFIG",
+        "SEARCH",
+        "FAVOURITES"
+    };
+
+    CCNode* m_pages[TAB_COUNT] = { nullptr };
+    CCScale9Sprite* m_tabBgs[TAB_COUNT] = { nullptr };
+    CCScale9Sprite* m_tabBorders[TAB_COUNT] = { nullptr };
+    int m_selectedTab = 0;
+
     bool init() override {
-        if (!Popup::init(320.f, 240.f)) return false;
+        if (!Popup::init(420.f, 260.f)) return false;
         this->setTitle("Lunar Menu");
 
-        auto menu = CCMenu::create();
-        menu->setPosition({160.f, 120.f});
-        m_mainLayer->addChild(menu);
+        constexpr float SIDE_W = 126.f;
+        constexpr float LIST_H = 204.f;
+        constexpr float ROW_H = 18.f;
+        constexpr float SIDE_X = 14.f;
+        constexpr float SIDE_Y = 18.f;
 
-        addGDRow(menu, "Noclip", "noclip",
+        auto sideBg = CCScale9Sprite::create("square02_001.png");
+        sideBg->setContentSize({SIDE_W, LIST_H});
+        sideBg->setColor({24, 34, 48});
+        sideBg->setOpacity(225);
+        sideBg->setAnchorPoint({0.f, 0.f});
+        sideBg->setPosition({SIDE_X, SIDE_Y});
+        m_mainLayer->addChild(sideBg);
+
+        auto sideBorder = CCScale9Sprite::create("square02_001.png");
+        sideBorder->setContentSize({SIDE_W + 4.f, LIST_H + 4.f});
+        sideBorder->setColor({95, 165, 195});
+        sideBorder->setOpacity(160);
+        sideBorder->setAnchorPoint({0.f, 0.f});
+        sideBorder->setPosition({SIDE_X - 2.f, SIDE_Y - 2.f});
+        m_mainLayer->addChild(sideBorder, -1);
+
+        auto contentBg = CCScale9Sprite::create("square02_001.png");
+        contentBg->setContentSize({256.f, LIST_H});
+        contentBg->setColor({20, 28, 40});
+        contentBg->setOpacity(195);
+        contentBg->setAnchorPoint({0.f, 0.f});
+        contentBg->setPosition({148.f, SIDE_Y});
+        m_mainLayer->addChild(contentBg);
+
+        auto tabMenu = CCMenu::create();
+        tabMenu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(tabMenu, 5);
+
+        for (int i = 0; i < TAB_COUNT; ++i) {
+            float rowY = SIDE_Y + LIST_H - (i + 0.5f) * ROW_H;
+            float rowCenterX = SIDE_X + SIDE_W / 2.f;
+
+            auto rowBg = CCScale9Sprite::create("square02_001.png");
+            rowBg->setContentSize({SIDE_W - 6.f, ROW_H - 2.f});
+            rowBg->setPosition({rowCenterX, rowY});
+            m_mainLayer->addChild(rowBg, 2);
+            m_tabBgs[i] = rowBg;
+
+            auto rowBorder = CCScale9Sprite::create("square02_001.png");
+            rowBorder->setContentSize({SIDE_W - 2.f, ROW_H + 2.f});
+            rowBorder->setColor({255, 255, 255});
+            rowBorder->setPosition({rowCenterX, rowY});
+            m_mainLayer->addChild(rowBorder, 1);
+            m_tabBorders[i] = rowBorder;
+
+            auto hitLayer = CCNode::create();
+            hitLayer->setContentSize({SIDE_W - 6.f, ROW_H - 2.f});
+
+            auto btn = CCMenuItemSpriteExtra::create(
+                hitLayer,
+                this,
+                menu_selector(ModMenuPopup::onSelectTab)
+            );
+            btn->setTag(i);
+            btn->setPosition({rowCenterX, rowY});
+            tabMenu->addChild(btn);
+
+            auto lbl = CCLabelBMFont::create(m_tabNames[i], "bigFont.fnt");
+            lbl->setScale(0.32f);
+            lbl->setAnchorPoint({0.f, 0.5f});
+            lbl->setPosition({SIDE_X + 20.f, rowY});
+            m_mainLayer->addChild(lbl, 4);
+
+            auto page = CCNode::create();
+            page->setPosition({156.f, SIDE_Y + LIST_H / 2.f});
+            m_mainLayer->addChild(page, 3);
+            m_pages[i] = page;
+        }
+
+        // Aba LEVEL: alternadores principais sincronizados
+        auto levelMenu = CCMenu::create();
+        levelMenu->setPosition({120.f, 0.f});
+        m_pages[0]->addChild(levelMenu);
+
+        addGDRow(levelMenu, "Noclip", "noclip",
             this, menu_selector(ModMenuPopup::onNoclip),
-            -110.f, 90.f, 45.f);
-        addGDRow(menu, "Speedhack", "speedhack",
+            -112.f, 92.f, 45.f);
+        addGDRow(levelMenu, "Speedhack", "speedhack",
             this, menu_selector(ModMenuPopup::onSpeed),
-            -110.f, 90.f, 5.f);
-        addGDRow(menu, "Hitboxes", "hitboxes",
+            -112.f, 92.f, 5.f);
+        addGDRow(levelMenu, "Hitboxes", "hitboxes",
             this, menu_selector(ModMenuPopup::onHitbox),
-            -110.f, 90.f, -35.f);
+            -112.f, 92.f, -35.f);
 
+        // Demais abas do painel lateral
+        addTabHint(m_pages[1], "UNIVERSAL", "Opcoes globais do jogo.", 8.f, 10.f);
+        addTabHint(m_pages[2], "CREATOR", "Ferramentas do editor.", 8.f, 10.f);
+        addTabHint(m_pages[3], "COSMETIC", "Ajustes visuais e temas.", 8.f, 10.f);
+        addTabHint(m_pages[4], "SPEEDHACK", "Controle de velocidade do jogo.", 8.f, 10.f);
+        addTabHint(m_pages[5], "ICON EFFECTS", "Efeitos nos icones e trilhas.", 8.f, 10.f);
+        addTabHint(m_pages[6], "LABELS", "Indicadores na tela de jogo.", 8.f, 10.f);
+        addTabHint(m_pages[7], "SHORTCUTS", "Atalhos rapidos de acao.", 8.f, 10.f);
+        addTabHint(m_pages[8], "CONFIG", "Configuracoes do Lunar Menu.", 8.f, 10.f);
+        addTabHint(m_pages[9], "SEARCH", "Busca rapida de opcoes.", 8.f, 10.f);
+        addTabHint(m_pages[10], "FAVOURITES", "Suas opcoes favoritas.", 8.f, 10.f);
+
+        setActiveTab(0);
         return true;
+    }
+
+    void setActiveTab(int idx) {
+        if (idx < 0 || idx >= TAB_COUNT) return;
+        m_selectedTab = idx;
+
+        for (int i = 0; i < TAB_COUNT; ++i) {
+            bool active = (i == idx);
+            if (m_pages[i]) m_pages[i]->setVisible(active);
+            if (m_tabBgs[i]) {
+                m_tabBgs[i]->setColor(active ? ccColor3B{42, 54, 72} : ccColor3B{18, 25, 36});
+                m_tabBgs[i]->setOpacity(active ? 245 : 195);
+            }
+            if (m_tabBorders[i]) {
+                m_tabBorders[i]->setVisible(active);
+                m_tabBorders[i]->setOpacity(active ? 230 : 0);
+            }
+        }
+    }
+
+    void onSelectTab(CCObject* sender) {
+        if (!sender) return;
+        setActiveTab(sender->getTag());
     }
 
     void onNoclip(CCObject* s) { handleGDToggle(s, "noclip"); }
