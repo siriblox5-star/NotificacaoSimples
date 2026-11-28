@@ -75,21 +75,29 @@ jobs:
           CHOSEN_SDK=$(python3 - << 'EOF'
           import os
 
-          matches = []
+          best = ""
           for base in ["/home/runner", "/root", "/usr/local", "/opt", "/tmp"]:
               if not os.path.exists(base):
                   continue
-              for root, _, files in os.walk(base):
-                  if "GeodeConfig.cmake" in files:
-                      matches.append(root)
-                  elif "CMakeLists.txt" in files and "geode" in root.lower():
-                      matches.append(root)
+              for root, dirs, files in os.walk(base):
+                  if root.replace(base, "").count(os.sep) > 6:
+                      dirs[:] = []
+                      continue
+                  if "CMakeLists.txt" not in files:
+                      continue
+                  cmake_path = os.path.join(root, "CMakeLists.txt")
+                  try:
+                      content = open(cmake_path, "r", encoding="utf-8", errors="ignore").read()
+                  except OSError:
+                      continue
+                  if "setup_geode_mod" in content or "GEODE_SDK_PATH" in content or (
+                      "geode" in root.lower() and "loader" not in root.lower() and "cocos" not in root.lower()
+                  ):
+                      if "v6.0.0" in root or "sdk" in root.lower() or "geode" in root.lower():
+                          if not best or len(root) < len(best):
+                              best = root
 
-          print("Encontrados:", matches, flush=True)
-          for path in matches:
-              if "sdk" in path.lower() or "geode" in path.lower():
-                  print(path)
-                  break
+          print(best)
           EOF
           )
           CHOSEN_SDK=$(echo "$CHOSEN_SDK" | tail -n 1)
