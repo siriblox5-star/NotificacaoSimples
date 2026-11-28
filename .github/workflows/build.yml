@@ -1,4 +1,4 @@
-name: Build Android Mod
+name: Build Mod
 
 on:
   push:
@@ -7,20 +7,33 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: Android64
+            geode: "1.9.1"
+          - os: windows-latest
+            target: Win
+            geode: "6.0.0"
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build the mod
-        uses: geode-sdk/build-geode-mod@main
-        with:
-          bindings: geode-sdk/bindings
-          bindings-ref: main
-          combine: true
-          target: Android64
+      - shell: bash
+        run: |
+          sed -i 's/"geode": *"[^"]*"/"geode": "${{ matrix.geode }}"/' mod.json
 
-      - name: Upload .geode
-        uses: actions/upload-artifact@v4
+      - uses: geode-sdk/build-geode-mod@main
         with:
-          name: NotificacaoSimples-android64
+          sdk: v${{ matrix.geode }}
+          bindings: geode-sdk/bindings
+          bindings-ref: v${{ matrix.geode }}
+          combine: true
+          target: ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NotificacaoSimples_${{ matrix.target }}
           path: ./*.geode
