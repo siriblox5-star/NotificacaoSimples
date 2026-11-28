@@ -3,22 +3,13 @@
 
 using namespace geode::prelude;
 
-class $modify(MeuMenuLayer, MenuLayer) {
+class $modify(MeuMenu, MenuLayer) {
     bool init() {
-        if (!MenuLayer::init()) {
-            return false;
-        }
-
-        static bool jaExibiu = false;
-        if (!jaExibiu) {
-            jaExibiu = true;
-
-            Notification::create(
-                "Notificação Simples carregada!",
-                NotificationIcon::Success
-            )->show();
-        }
-
+        if (!MenuLayer::init()) return false;
+        Notification::create(
+            "Olá do NotificacaoSimples!",
+            NotificationIcon::Success
+        )->show();
         return true;
     }
 };
