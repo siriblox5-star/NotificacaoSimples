@@ -9,8 +9,12 @@
 
 using namespace geode::prelude;
 
-constexpr float PW = 170.f;
 constexpr float SPEEDHACK_MULT = 1.25f;
+
+// Cores nativas em tom castanho do Geometry Dash (sem fundo preto)
+static constexpr ccColor3B GD_PANEL_BROWN = {161, 88, 44};
+static constexpr ccColor3B GD_TAB_ACTIVE = {194, 114, 62};
+static constexpr ccColor3B GD_TAB_INACTIVE = {132, 69, 33};
 
 static CCMenuItemToggler* makeGDToggle(const char* key, CCObject* target, SEL_MenuHandler sel) {
     bool on = Mod::get()->getSavedValue<bool>(key, false);
@@ -117,6 +121,7 @@ protected:
 
         auto sideBg = CCScale9Sprite::create("square02_001.png");
         sideBg->setContentSize({SIDE_W, LIST_H});
+        sideBg->setColor(GD_PANEL_BROWN);
         sideBg->setOpacity(255);
         sideBg->setAnchorPoint({0.f, 0.f});
         sideBg->setPosition({SIDE_X, SIDE_Y});
@@ -124,6 +129,7 @@ protected:
 
         auto contentBg = CCScale9Sprite::create("square02_001.png");
         contentBg->setContentSize({224.f, LIST_H});
+        contentBg->setColor(GD_PANEL_BROWN);
         contentBg->setOpacity(255);
         contentBg->setAnchorPoint({0.f, 0.f});
         contentBg->setPosition({138.f, SIDE_Y});
@@ -174,6 +180,7 @@ protected:
             m_pages[i] = page;
         }
 
+        // Aba LEVEL: alternadores principais sincronizados
         auto levelMenu = CCMenu::create();
         levelMenu->setPosition({104.f, 0.f});
         m_pages[0]->addChild(levelMenu);
@@ -188,7 +195,10 @@ protected:
             this, menu_selector(ModMenuPopup::onHitbox),
             -96.f, 84.f, -40.f);
 
+        // Aba UNIVERSAL
         addTabHint(m_pages[1], "UNIVERSAL", "Opcoes gerais do jogo.", 8.f, 6.f);
+
+        // Aba BOT
         addTabHint(m_pages[2], "BOT", "Opcoes de bot e automacao.", 8.f, 6.f);
 
         setActiveTab(0);
@@ -203,8 +213,8 @@ protected:
             bool active = (i == idx);
             if (m_pages[i]) m_pages[i]->setVisible(active);
             if (m_tabBgs[i]) {
-                m_tabBgs[i]->setColor({255, 255, 255});
-                m_tabBgs[i]->setOpacity(active ? 255 : 140);
+                m_tabBgs[i]->setColor(active ? GD_TAB_ACTIVE : GD_TAB_INACTIVE);
+                m_tabBgs[i]->setOpacity(255);
             }
             if (m_tabBorders[i]) {
                 m_tabBorders[i]->setVisible(active);
@@ -257,71 +267,25 @@ class $modify(LunarMenuLayer, MenuLayer) {
 };
 
 class $modify(LunarPause, PauseLayer) {
-    struct Fields {
-        CCNode* panel = nullptr;
-        CCMenuItemSpriteExtra* tab = nullptr;
-        bool open = false;
-    };
-
     void customSetup() {
         PauseLayer::customSetup();
         auto win = CCDirector::get()->getWinSize();
-        constexpr float H = 140.f;
 
-        auto panel = CCNode::create();
-        panel->setPosition({-PW, win.height / 2.f});
+        // Apenas o botao que abre o menu (sem coluna lateral de checkboxes/botoes)
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        this->addChild(menu, 100);
 
-        auto bg = CCScale9Sprite::create("square02_001.png");
-        bg->setContentSize({PW, H});
-        bg->setOpacity(255);
-        bg->setPosition({PW / 2.f, 0.f});
-        panel->addChild(bg);
-
-        auto panelMenu = CCMenu::create();
-        panelMenu->setContentSize({PW, H});
-        panelMenu->setAnchorPoint({0.5f, 0.5f});
-        panelMenu->setPosition({PW / 2.f, 0.f});
-        panel->addChild(panelMenu);
-
-        addGDRow(panelMenu, "Noclip", "noclip",
-            this, menu_selector(LunarPause::onNoclip),
-            12.f, PW - 34.f, H / 2.f + 40.f);
-        addGDRow(panelMenu, "Speedhack", "speedhack",
-            this, menu_selector(LunarPause::onSpeed),
-            12.f, PW - 34.f, H / 2.f);
-        addGDRow(panelMenu, "Hitboxes", "hitboxes",
-            this, menu_selector(LunarPause::onHitbox),
-            12.f, PW - 34.f, H / 2.f - 40.f);
-
-        auto tab = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create(">", "bigFont.fnt", "GJ_button_02.png", 0.5f),
-            this, menu_selector(LunarPause::onTogglePanel)
+        auto openBtn = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("LM", "bigFont.fnt", "GJ_button_02.png", 0.5f),
+            this, menu_selector(LunarPause::onOpenMenuPopup)
         );
-        tab->setPosition({PW + 16.f, H / 2.f});
-        panelMenu->addChild(tab);
-
-        m_fields->panel = panel;
-        m_fields->tab = tab;
-        this->addChild(panel, 100);
+        openBtn->setPosition({win.width - 36.f, win.height / 2.f - 28.f});
+        menu->addChild(openBtn);
     }
 
-    void onNoclip(CCObject* s) { handleGDToggle(s, "noclip"); }
-    void onSpeed(CCObject* s) { handleGDToggle(s, "speedhack"); }
-    void onHitbox(CCObject* s) { handleGDToggle(s, "hitboxes"); }
-
-    void onTogglePanel(CCObject*) {
-        m_fields->open = !m_fields->open;
-        float targetX = m_fields->open ? 10.f : -PW;
-        float y = m_fields->panel->getPositionY();
-
-        m_fields->panel->stopAllActions();
-        m_fields->panel->runAction(
-            CCEaseExponentialOut::create(CCMoveTo::create(0.3f, ccp(targetX, y)))
-        );
-
-        if (auto spr = static_cast<ButtonSprite*>(m_fields->tab->getNormalImage())) {
-            spr->setString(m_fields->open ? "<" : ">");
-        }
+    void onOpenMenuPopup(CCObject*) {
+        ModMenuPopup::create()->show();
     }
 };
 
