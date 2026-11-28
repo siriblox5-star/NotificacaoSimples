@@ -67,10 +67,8 @@ jobs:
       - name: Setup Geode SDK
         run: |
           set -e
-          geode --help
-          geode config --help
-          geode sdk --help
-          find /root /home -maxdepth 4 2>/dev/null || true
+          geode profile --help
+          geode sdk install --help
           geode sdk install v6.0.0
 
       - name: Build for Android (arm64)
