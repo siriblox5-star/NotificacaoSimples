@@ -49,11 +49,49 @@ static void syncAllToggles(const char* key, bool state) {
     walk(scene);
 }
 
+static void applyToggleEffectNow(const char* key, bool now) {
+    auto scene = CCDirector::get()->getRunningScene();
+    if (!scene) return;
+
+    std::function<PlayLayer*(CCNode*)> findPlayLayer = [&](CCNode* node) -> PlayLayer* {
+        if (!node) return nullptr;
+        if (auto pl = typeinfo_cast<PlayLayer*>(node)) {
+            return pl;
+        }
+        auto children = node->getChildren();
+        if (!children) return nullptr;
+        for (unsigned int i = 0; i < children->count(); ++i) {
+            if (auto found = findPlayLayer(static_cast<CCNode*>(children->objectAtIndex(i)))) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+
+    if (std::string(key) == "hitboxes") {
+        if (auto pl = findPlayLayer(scene)) {
+            if (now) {
+                pl->m_isDebugDrawEnabled = true;
+                if (pl->m_debugDrawNode) pl->m_debugDrawNode->setVisible(true);
+                pl->updateDebugDraw();
+            } else {
+                pl->m_isDebugDrawEnabled = false;
+                if (pl->m_debugDrawNode) {
+                    pl->m_debugDrawNode->clear();
+                    pl->m_debugDrawNode->setVisible(false);
+                }
+            }
+        }
+    }
+}
+
 static void handleGDToggle(CCObject* sender, const char* key) {
     auto toggler = static_cast<CCMenuItemToggler*>(sender);
-    bool now = !toggler->isToggled();
+    // CCMenuItemToggler ja alterna o estado interno antes de disparar o callback
+    bool now = toggler->isToggled();
     Mod::get()->setSavedValue(key, now);
     syncAllToggles(key, now);
+    applyToggleEffectNow(key, now);
 }
 
 static void addGDRow(
@@ -273,7 +311,6 @@ class $modify(LunarPause, PauseLayer) {
         PauseLayer::customSetup();
         auto win = CCDirector::get()->getWinSize();
 
-        // Apenas o botao que abre o menu
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         this->addChild(menu, 100);
