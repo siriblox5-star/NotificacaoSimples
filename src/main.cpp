@@ -1,9 +1,6 @@
 // language: C++, file: main.cpp, target: Geode SDK 1.9.1 / GD 2.2091 Android
-// *script completo. menu nativo, toggles e Auto Play com macro-simulação de física.*
-
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
-#include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/PlayerObject.hpp>
@@ -11,9 +8,6 @@
 
 using namespace geode::prelude;
 
-// =========================================================
-// ESTADO GLOBAL (Ponte entre o Menu e o Backend)
-// =========================================================
 struct LunarState {
     static inline bool menu_open   = false;
     static inline bool noclip      = true;
@@ -22,7 +16,7 @@ struct LunarState {
     static inline bool speed_hack  = false;
     static inline bool god_mode    = false;
     static inline bool hitbox_mult = false;
-    static inline bool auto_play   = false; // A ponte do bot
+    static inline bool auto_play   = false;
     static inline bool auto_place  = false;
     static inline bool set_start   = false;
     static inline bool fps_bypass  = false;
@@ -30,34 +24,27 @@ struct LunarState {
 };
 
 // =========================================================
-// BACKEND: AUTO PLAY (Simulação de Futuro)
+// AUTO PLAY (Corrigido contra crash)
 // =========================================================
 class $modify(LunarPlayLayer, PlayLayer) {
-    // Pula o player programaticamente
     void botJump(PlayerObject* player) {
-        player->pushButton(PlayerButton::Jump);
+        if (player && !player->m_isDead) player->pushButton(PlayerButton::Jump);
     }
     void botRelease(PlayerObject* player) {
-        player->releaseButton(PlayerButton::Jump);
+        if (player && !player->m_isDead) player->releaseButton(PlayerButton::Jump);
     }
 
-    // Simula a física (esqueleto simplificado do pathfinder)
     bool willDie(PlayerObject* player) {
-        // Futuro: iterar nos objetos à frente e simular colisão
-        // Por enquanto, verifica se há um bloco sólido no caminho imediato
         auto objects = this->m_objects;
-        if (!objects) return false;
+        if (!objects || objects->count() == 0) return false;
         
         float pX = player->getPositionX();
-        float pY = player->getPositionY();
         
         for (GameObject* obj : geode::cocos::CCArrayExt<GameObject*>(objects)) {
             if (!obj || !obj->m_isActivated) continue;
             float oX = obj->getPositionX();
-            // Olha pro futuro (60px à frente)
             if (oX > pX && oX < pX + 60.f) {
                 auto rect = obj->getObjectRect();
-                // Se for um obstáculo sólido alto, morre
                 if (obj->m_objectType == GameObjectType::Solid && rect.size.height > 20.f) {
                     return true;
                 }
@@ -75,7 +62,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
         PlayerObject* p = this->m_player1;
         if (p->m_isDead) return;
         
-        // Se está no chão e o futuro dita morte iminente
         if (p->m_isOnGround && this->willDie(p)) {
             this->botJump(p);
         } else {
@@ -85,14 +71,60 @@ class $modify(LunarPlayLayer, PlayLayer) {
 };
 
 // =========================================================
-// UI: MENU NATIVO
+// BOTÃO FLUTUANTE ARRASTÁVEL
 // =========================================================
+class DraggableButton : public CCMenuItemSpriteExtra {
+protected:
+    bool m_dragging = false;
+    CCPoint m_offset;
+
+public:
+    static DraggableButton* create(CCNode* normalSprite, CCObject* target, SEL_MenuHandler selector) {
+        auto ret = new DraggableButton();
+        if (ret && ret->init(normalSprite, nullptr, target, selector)) {
+            ret->autorelease();
+            return ret;
+        }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        if (!CCMenuItemSpriteExtra::ccTouchBegan(touch, event)) return false;
+        m_dragging = false;
+        auto loc = touch->getLocation();
+        m_offset = this->getParent()->convertToNodeSpace(loc) - this->getPosition();
+        return true;
+    }
+
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        auto loc = touch->getLocation();
+        auto newPos = this->getParent()->convertToNodeSpace(loc) - m_offset;
+        
+        // Se moveu mais de 5 pixels, considera como arrasto e cancela o clique
+        if (ccpDistance(newPos, this->getPosition()) > 5.0f) {
+            m_dragging = true;
+            this->setPosition(newPos);
+        }
+    }
+
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if (!m_dragging) {
+            // Se não arrastou, executa a ação normal (abrir/fechar)
+            CCMenuItemSpriteExtra::ccTouchEnded(touch, event);
+        } else {
+            // Se arrastou, apenas solta o botão sem acionar
+            this->unselected();
+        }
+    }
+};
+
 class $modify(ModMenuLayer, MenuLayer) {
     struct Fields {
         CCNode* m_menu_root    = nullptr;
         CCNode* m_content_node = nullptr;
         CCMenu* m_tab_menu     = nullptr;
-        CCMenuItemSpriteExtra* m_float_btn = nullptr;
+        DraggableButton* m_float_btn = nullptr;
         int     m_current_tab  = 0;
     };
 
@@ -101,11 +133,11 @@ class $modify(ModMenuLayer, MenuLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        // --- Botão flutuante ---
+        // --- Botão flutuante (Agora arrastável) ---
         auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
         if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
         
-        m_fields->m_float_btn = CCMenuItemSpriteExtra::create(
+        m_fields->m_float_btn = DraggableButton::create(
             floatBtnSpr, this, menu_selector(ModMenuLayer::onToggleMenu));
         m_fields->m_float_btn->setScale(0.8f);
         m_fields->m_float_btn->setPosition({ win.width - 30.f, win.height - 30.f });
@@ -121,24 +153,20 @@ class $modify(ModMenuLayer, MenuLayer) {
         m_fields->m_menu_root->setVisible(false);
         this->addChild(m_fields->m_menu_root, 100);
 
-        // Fundo
         auto bg = CCScale9Sprite::create("GJ_square01.png");
-        bg->setContentSize({ 360.f, 340.f });
+        bg->setContentSize({ 360.f, 350.f });
         bg->setPosition({ 0, 0 });
         m_fields->m_menu_root->addChild(bg);
 
-        // Título
         auto title = CCLabelBMFont::create("Mod Menu", "goldFont.fnt");
         title->setScale(0.85f);
         title->setPosition({ 0, 145.f });
         m_fields->m_menu_root->addChild(title);
 
-        // Container do conteúdo
         m_fields->m_content_node = CCNode::create();
         m_fields->m_content_node->setPosition({ 0, 0 });
         m_fields->m_menu_root->addChild(m_fields->m_content_node);
 
-        // Menu de abas
         m_fields->m_tab_menu = CCMenu::create();
         m_fields->m_tab_menu->setPosition({ 0, 0 });
         m_fields->m_menu_root->addChild(m_fields->m_tab_menu);
@@ -198,7 +226,7 @@ class $modify(ModMenuLayer, MenuLayer) {
         if (!m_fields->m_content_node) return;
         m_fields->m_content_node->removeAllChildren();
 
-        float start_y = 55.f;
+        float start_y = 50.f;
         float spacing = -30.f;
 
         if (m_fields->m_current_tab == 0) {
@@ -244,15 +272,13 @@ class $modify(ModMenuLayer, MenuLayer) {
         auto onSpr  = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
         
         auto toggle = CCMenuItemToggler::create(offSpr, onSpr, this, menu_selector(ModMenuLayer::onToggle));
-        
-        toggle->setPosition({ 140.f, y });
         toggle->setTag(reinterpret_cast<intptr_t>(state));
         toggle->toggle(*state);
         toggle->setScale(0.9f);
         
         auto menu = CCMenu::create();
-        menu->setPosition({ 140.f, y });
         menu->addChild(toggle);
+        menu->setPosition({ 140.f, y });
         m_fields->m_content_node->addChild(menu);
     }
 
