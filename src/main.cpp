@@ -439,40 +439,12 @@ protected:
     void buildPlayer(CCNode* tab) {
         auto m = newMenu(tab);
 
-        addToggle(
-            tab, m,
-            "Noclip",
-            &LM::noclip,
-            205
-        );
+        addToggle(tab, m, "Noclip", &LM::noclip, 205);
+        addToggle(tab, m, "Infinite Jump", &LM::infJump, 181);
+        addToggle(tab, m, "Invisible (Fake)", &LM::invisible, 157);
+        addToggle(tab, m, "Auto Click", &LM::autoClick, 133);
 
-        addToggle(
-            tab, m,
-            "Infinite Jump",
-            &LM::infJump,
-            181
-        );
-
-        addToggle(
-            tab, m,
-            "Invisible (Fake)",
-            &LM::invisible,
-            157
-        );
-
-        addToggle(
-            tab, m,
-            "Auto Click",
-            &LM::autoClick,
-            133
-        );
-
-        addToggle(
-            tab, m,
-            "Jump Power",
-            &LM::jumpPower,
-            109
-        );
+        addToggle(tab, m, "Jump Power", &LM::jumpPower, 109);
 
         m_jumpLabel = addSliderRow(
             tab,
@@ -481,12 +453,7 @@ protected:
             87
         );
 
-        addToggle(
-            tab, m,
-            "Speed",
-            &LM::speedOn,
-            63
-        );
+        addToggle(tab, m, "Speed", &LM::speedOn, 63);
 
         m_speedLabel = addSliderRow(
             tab,
@@ -539,16 +506,20 @@ protected:
                     CCDirector::get()->getKeyboardDispatcher();
 
                 if (dispatcher) {
+                    // PRESS V
                     dispatcher->dispatchKeyboardMSG(
                         KEY_V,
                         true,
-                        false
+                        false,
+                        0.0
                     );
 
+                    // RELEASE V
                     dispatcher->dispatchKeyboardMSG(
                         KEY_V,
                         false,
-                        false
+                        false,
+                        0.0
                     );
 
                     Notification::create(
@@ -725,7 +696,6 @@ class $modify(LMPause, PauseLayer) {
 class $modify(LMPlayLayer, PlayLayer) {
     struct Fields {
         float clickTimer = 0.f;
-
         bool pressed = false;
 
         bool hidP1 = false;
