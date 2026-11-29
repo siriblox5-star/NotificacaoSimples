@@ -9,7 +9,7 @@
 using namespace geode::prelude;
 
 struct LunarState {
-    static inline bool menu_open   = false;
+    static inline bool menu_open   = true; // INICIA ABERTO PRA TESTAR
     static inline bool noclip      = true;
     static inline bool auto_jump   = false;
     static inline bool jump_hack   = false;
@@ -24,7 +24,7 @@ struct LunarState {
 };
 
 // =========================================================
-// AUTO PLAY (Seguro)
+// AUTO PLAY
 // =========================================================
 class $modify(LunarPlayLayer, PlayLayer) {
     void botJump(PlayerObject* player) {
@@ -70,10 +70,8 @@ class $modify(LunarPlayLayer, PlayLayer) {
 };
 
 // =========================================================
-// CAMADA INVISÍVEL ARRASTÁVEL
+// CAMADA INVISÍVEL PARA ARRASTAR (Restrita ao Botão)
 // =========================================================
-// Herda de CCLayer para ter os eventos de toque nativos (ccTouchBegan, etc).
-// A CCLayer é invisível, e controla a posição do botão filho.
 class DragLayer : public cocos2d::CCLayer {
 public:
     CCMenuItemSpriteExtra* m_btn = nullptr;
@@ -103,6 +101,7 @@ public:
         auto loc = touch->getLocation();
         auto rect = m_btn->boundingBox();
         
+        // Só ativa se tocar em cima do botão
         if (rect.containsPoint(loc)) {
             m_dragging = false;
             m_offset = loc - m_btn->getPosition();
@@ -125,7 +124,7 @@ public:
     virtual void ccTouchEnded(CCTouch* touch, CCEvent* event) {
         if (!m_btn) return;
         if (!m_dragging) {
-            // Repassa o clique pro botão original do menu
+            // Dispara o clique no botão se não arrastou
             m_btn->activate();
         }
         m_dragging = false;
@@ -136,6 +135,9 @@ public:
     }
 };
 
+// =========================================================
+// MENU LAYER
+// =========================================================
 class $modify(ModMenuLayer, MenuLayer) {
     struct Fields {
         CCNode* m_menu_root    = nullptr;
@@ -151,28 +153,29 @@ class $modify(ModMenuLayer, MenuLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        // --- Botão flutuante (sem ação nativa de clique, será controlado pela DragLayer) ---
+        // --- Botão flutuante ---
         auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
         if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
+        if (!floatBtnSpr) floatBtnSpr = CCSprite::create(); // fallback extremo
         
         m_fields->m_float_btn = CCMenuItemSpriteExtra::create(
-            floatBtnSpr, this, nullptr); // target nullptr pra não duplicar clique
+            floatBtnSpr, this, nullptr);
         m_fields->m_float_btn->setScale(0.8f);
-        m_fields->m_float_btn->setPosition({ win.width - 30.f, win.height - 30.f });
+        m_fields->m_float_btn->setPosition({ win.width - 40.f, win.height - 40.f });
 
         m_fields->m_float_menu = CCMenu::create();
         m_fields->m_float_menu->addChild(m_fields->m_float_btn);
         m_fields->m_float_menu->setPosition({ 0, 0 });
         this->addChild(m_fields->m_float_menu, 200);
 
-        // Adiciona a camada invisível que intercepta o toque
+        // Adiciona a camada invisível (Z-order 201, mas só age no bound do botão)
         auto dragLayer = DragLayer::create(m_fields->m_float_btn);
-        this->addChild(dragLayer, 201); // Z-order acima do botão
+        this->addChild(dragLayer, 201);
 
         // --- Raiz do painel ---
         m_fields->m_menu_root = CCNode::create();
         m_fields->m_menu_root->setPosition({ win.width / 2, win.height / 2 });
-        m_fields->m_menu_root->setVisible(false);
+        m_fields->m_menu_root->setVisible(LunarState::menu_open); // Respeita o estado global (inicia true)
         this->addChild(m_fields->m_menu_root, 100);
 
         auto bg = CCScale9Sprite::create("GJ_square01.png");
