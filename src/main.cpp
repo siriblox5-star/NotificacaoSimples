@@ -8,7 +8,6 @@
 
 #include <cmath>
 #include <string>
-#include <unordered_map>
 
 using namespace geode::prelude;
 
@@ -26,34 +25,14 @@ static constexpr ccColor3B GD_NATIVE_COLOR = {
 };
 
 // ==========================================
-// PERMANENT SAVE SYSTEM
+// SIMPLE SAVE SYSTEM
 // ==========================================
 
-static std::unordered_map<std::string, bool>& sessionToggleMap() {
-    static std::unordered_map<std::string, bool> map;
-    return map;
-}
-
 static bool getToggleState(const char* key) {
-    auto& map = sessionToggleMap();
-
-    auto it = map.find(key);
-
-    if (it != map.end()) {
-        return it->second;
-    }
-
-    bool value = Mod::get()->getSavedValue<bool>(key, false);
-
-    map.emplace(key, value);
-
-    return value;
+    return Mod::get()->getSavedValue<bool>(key, false);
 }
 
 static void setToggleState(const char* key, bool value) {
-    sessionToggleMap()[key] = value;
-
-    // Save every change immediately.
     Mod::get()->setSavedValue<bool>(key, value);
 }
 
