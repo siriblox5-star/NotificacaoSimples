@@ -176,7 +176,6 @@ class $modify(ModMenuLayer, MenuLayer) {
         dragDelegate->targetBtn = m_fields->m_float_btn;
         dragDelegate->targetMenu = m_fields->m_float_menu;
         cocos2d::CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(dragDelegate, -500, false);
-        dragDelegate->release(); // dispatcher retém
 
         // --- Raiz do painel ---
         m_fields->m_menu_root = CCNode::create();
