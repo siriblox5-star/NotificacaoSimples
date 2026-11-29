@@ -1,6 +1,12 @@
-// language: C++, file: main.cpp, target: Geode 4.x / GD 2.2, MSVC
-// Complete Geode mod: tabbed mod menu (toggles, sliders, dropdowns) plus
-// a macro recorder/player bot. Single file. Build with `geode build`.
+// language: C++, file: main.cpp, target: Geode 6.0.0 (PC) + Geode mobile 1.9.1
+// Diferenças tratadas por #ifdef:
+//   GEODE_IS_ANDROID / GEODE_IS_IOS  -> mobile 1.9.1 (GD 2.2 Android/iOS)
+//   else                              -> PC 6.0.0 (GD 2.2091 Windows)
+// Notas de API:
+//   PC 6.0:    PlayLayer::queueButton(int, bool, bool, double)
+//   Mobile 1.9: GJBaseGameLayer::handleButton(bool push, int button, bool isPlayer2)
+//   Popup:     setup() em ambos; overload init(w,h) existe nos dois.
+//   matjson:   asString/asDouble/asInt/asBool (Result<>) — idêntico no 6.0 e 1.9.1.
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -19,61 +25,49 @@ using namespace geode::prelude;
 //  FEATURE STATE
 // =============================================================
 struct features_t {
-    // Gameplay
     bool  auto_jump      = false;
     bool  no_clip        = false;
-    float jump_height    = 1.0f;   // 0.5 .. 5.0
-    int   speed_hack     = 0;      // 0=Normal 1=2x 2=3x 3=Custom
-    float custom_speed   = 1.0f;   // 0.1 .. 10.0
+    float jump_height    = 1.0f;
+    int   speed_hack     = 0;
+    float custom_speed   = 1.0f;
 
-    // Visuals
     bool  show_hitboxes  = false;
     bool  show_traj      = false;
-    float trail_length   = 5.0f;   // 1 .. 20
-    int   particle_style = 0;      // 0=Default 1=Neon 2=Fire 3=Ice
+    float trail_length   = 5.0f;
+    int   particle_style = 0;
 
-    // Audio
     bool  mute_sfx       = false;
     float music_vol      = 1.0f;
     float sfx_vol        = 1.0f;
 
-    // Misc
     bool  fps_bypass     = false;
-    int   fps_limit      = 2;      // 0=30 1=60 2=120 3=240 4=Unlimited
+    int   fps_limit      = 2;
     bool  practice_music = false;
 };
 static features_t g_features;
 
 // =============================================================
-//  MACRO TYPES
+//  MACRO TYPES + STATE
 // =============================================================
-struct MacroEvent {
-    double time_ms;
-    int    button;   // 1=jump 2=left 3=right
-    bool   pressed;
-};
-
+struct MacroEvent { double time_ms; int button; bool pressed; };
 struct Macro {
-    std::string             level_id;
+    std::string level_id;
     std::vector<MacroEvent> events;
-    double                  duration_ms = 0.0;
+    double duration_ms = 0.0;
 };
 
-static Macro  g_recording;
-static bool   g_is_recording = false;
-static bool   g_is_playing   = false;
-static std::chrono::steady_clock::time_point g_record_start;
-
-static Macro  g_playback;
+static Macro  g_recording, g_playback;
+static bool   g_is_recording = false, g_is_playing = false;
 static size_t g_play_index = 0;
-static std::chrono::steady_clock::time_point g_play_start;
+static std::chrono::steady_clock::time_point g_record_start, g_play_start;
 
 // =============================================================
-//  MACRO FILE I/O
+//  MACRO I/O — std::filesystem direto (Geode 6 aceita, e evita depender de asp::fs)
 // =============================================================
 static std::filesystem::path macro_dir() {
     auto p = Mod::get()->getSaveDir() / "macros";
-    std::filesystem::create_directories(p);
+    std::error_code ec;
+    std::filesystem::create_directories(p, ec);
     return p;
 }
 
@@ -100,48 +94,49 @@ static bool load_macro(const std::string& name, Macro& out) {
                     std::istreambuf_iterator<char>());
     auto parsed = matjson::parse(raw);
     if (!parsed) return false;
-    auto& j = parsed.unwrap();
-    out.level_id    = j["level_id"].as_string();
-    out.duration_ms = j["duration_ms"].as_double();
+    auto j = parsed.unwrap();
+
+    auto lid = j["level_id"].asString();
+    auto dur = j["duration_ms"].asDouble();
+    if (!lid || !dur) return false;
+    out.level_id    = lid.unwrap();
+    out.duration_ms = dur.unwrap();
+
     out.events.clear();
     for (auto& ev : j["events"]) {
-        out.events.push_back({
-            ev["t"].as_double(),
-            (int)ev["b"].as_int(),
-            (bool)ev["p"].as_bool()
-        });
+        auto t = ev["t"].asDouble();
+        auto b = ev["b"].asInt();
+        auto p = ev["p"].asBool();
+        if (!t || !b || !p) continue;
+        out.events.push_back({ t.unwrap(), (int)b.unwrap(), p.unwrap() });
     }
     return true;
 }
 
 static std::vector<std::string> list_macros() {
     std::vector<std::string> out;
-    for (auto& e : std::filesystem::directory_iterator(macro_dir()))
+    std::error_code ec;
+    for (auto& e : std::filesystem::directory_iterator(macro_dir(), ec))
         if (e.path().extension() == ".json")
             out.push_back(e.path().stem().string());
     return out;
 }
 
 // =============================================================
-//  PLAYLAYER HOOK — recorder + player
+//  PLAYLAYER HOOK — split por target
 // =============================================================
 class $modify(PlayLayer) {
-    void pushButton(int button) {
-        if (g_is_recording) {
-            double t = std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - g_record_start).count();
-            g_recording.events.push_back({ t, button, true });
-        }
-        PlayLayer::pushButton(button);
-    }
 
-    void releaseButton(int button) {
-        if (g_is_recording) {
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
+    // ---- MOBILE 1.9.1 / GD 2.2 ----
+    // handleButton(bool push, int button, bool isPlayer2)
+    void handleButton(bool push, int button, bool isPlayer2) {
+        if (g_is_recording && !isPlayer2) {
             double t = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - g_record_start).count();
-            g_recording.events.push_back({ t, button, false });
+            g_recording.events.push_back({ t, button, push });
         }
-        PlayLayer::releaseButton(button);
+        PlayLayer::handleButton(push, button, isPlayer2);
     }
 
     void update(float dt) {
@@ -152,15 +147,40 @@ class $modify(PlayLayer) {
         while (g_play_index < g_playback.events.size() &&
                g_playback.events[g_play_index].time_ms <= elapsed) {
             const auto& e = g_playback.events[g_play_index];
-            if (e.pressed) PlayLayer::pushButton(e.button);
-            else           PlayLayer::releaseButton(e.button);
+            PlayLayer::handleButton(e.pressed, e.button, false);
             g_play_index++;
         }
         if (g_play_index >= g_playback.events.size() &&
-            elapsed >= g_playback.duration_ms) {
-            g_is_playing = false;
-        }
+            elapsed >= g_playback.duration_ms) g_is_playing = false;
     }
+
+#else
+    // ---- PC 6.0.0 / GD 2.2091 ----
+    // queueButton(int, bool push, bool isPlayer2, double timestamp)
+    void queueButton(int button, bool push, bool isPlayer2, double timestamp) {
+        if (g_is_recording && !isPlayer2) {
+            double t = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - g_record_start).count();
+            g_recording.events.push_back({ t, button, push });
+        }
+        PlayLayer::queueButton(button, push, isPlayer2, timestamp);
+    }
+
+    void update(float dt) {
+        PlayLayer::update(dt);
+        if (!g_is_playing) return;
+        double elapsed = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - g_play_start).count();
+        while (g_play_index < g_playback.events.size() &&
+               g_playback.events[g_play_index].time_ms <= elapsed) {
+            const auto& e = g_playback.events[g_play_index];
+            PlayLayer::queueButton(e.button, e.pressed, false, 0.0);
+            g_play_index++;
+        }
+        if (g_play_index >= g_playback.events.size() &&
+            elapsed >= g_playback.duration_ms) g_is_playing = false;
+    }
+#endif
 };
 
 // =============================================================
@@ -199,27 +219,25 @@ namespace bot_macro {
 }
 
 // =============================================================
-//  MENU POPUP — tabs, toggles, sliders, dropdowns, macro panel
+//  MENU POPUP — API igual em ambos (setup() + init(w,h))
 // =============================================================
 class ModMenuPopup : public Popup<> {
 protected:
-    int            m_active_tab = 0;
-    CCMenu*        m_tab_bar = nullptr;
+    int             m_active_tab = 0;
+    CCMenu*         m_tab_bar = nullptr;
     std::vector<CCMenuItemSpriteExtra*> m_tab_buttons;
     std::vector<CCLayer*>               m_tab_panels;
 
-    // macro tab widgets
     std::vector<std::string> m_macro_names;
     int                      m_selected = 0;
     CCLabelBMFont*           m_status = nullptr;
     CCLabelBMFont*           m_dropdown_lbl = nullptr;
     TextInput*               m_name_input = nullptr;
 
-    bool init() override {
+    bool setup() override {
         if (!Popup::init(480.f, 340.f)) return false;
-        this->setTitle("Geode Menu");
+        this->setTitle("Lunar Menu");
 
-        // ---- tab bar ----
         m_tab_bar = CCMenu::create();
         m_tab_bar->setPosition({ 0.f, m_mainLayer->getContentSize().height - 60.f });
         m_mainLayer->addChild(m_tab_bar);
@@ -238,7 +256,6 @@ protected:
             x += 88.f;
         }
 
-        // ---- panels ----
         for (int i = 0; i < 5; i++) {
             auto panel = CCLayer::create();
             panel->setVisible(i == 0);
@@ -250,12 +267,11 @@ protected:
         build_audio(m_tab_panels[2]);
         build_misc(m_tab_panels[3]);
         build_bot(m_tab_panels[4]);
-
         update_tab_visuals();
         return true;
     }
 
-    // ---- helpers ----
+    // ---------- helpers ----------
     CCLabelBMFont* label(const char* t, CCPoint p, float s = 0.45f) {
         auto l = CCLabelBMFont::create(t, "bigFont.fnt");
         l->setScale(s);
@@ -275,8 +291,7 @@ protected:
     }
 
     Slider* slider(float* val, float lo, float hi, CCPoint p) {
-        auto s = Slider::create(this,
-            menu_selector(ModMenuPopup::onSliderMoved), 0.8f);
+        auto s = Slider::create(this, menu_selector(ModMenuPopup::onSliderMoved), 0.8f);
         s->setPosition(p);
         s->m_min = lo;
         s->m_max = hi;
@@ -296,56 +311,50 @@ protected:
         return btn;
     }
 
-    // ---- tab builders ----
+    // ---------- panels ----------
     void build_gameplay(CCLayer* p) {
-        p->addChild(label("Auto Jump", { 30.f, 240.f }));
-        auto m = CCMenu::create();
-        m->setPosition({ 0.f, 0.f });
-        p->addChild(m);
+        auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
+        p->addChild(label("Auto Jump",      { 30.f, 240.f }));
         m->addChild(toggle(&g_features.auto_jump, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
-
-        p->addChild(label("No Clip", { 30.f, 210.f }));
-        m->addChild(toggle(&g_features.no_clip, menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
-
-        p->addChild(label("Jump Height", { 30.f, 170.f }));
+        p->addChild(label("No Clip",        { 30.f, 210.f }));
+        m->addChild(toggle(&g_features.no_clip,   menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
+        p->addChild(label("Jump Height",    { 30.f, 170.f }));
         p->addChild(slider(&g_features.jump_height, 0.5f, 5.0f, { 250.f, 170.f }));
-
-        p->addChild(label("Speed Mode", { 30.f, 130.f }));
+        p->addChild(label("Speed Mode",     { 30.f, 130.f }));
         m->addChild(dropdown("Speed", { "Normal", "2x", "3x", "Custom" },
             &g_features.speed_hack, { 300.f, 130.f }));
-
-        p->addChild(label("Custom Speed", { 30.f, 90.f }));
+        p->addChild(label("Custom Speed",   { 30.f, 90.f }));
         p->addChild(slider(&g_features.custom_speed, 0.1f, 10.0f, { 250.f, 90.f }));
     }
 
     void build_visuals(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("Show Hitboxes", { 30.f, 240.f }));
+        p->addChild(label("Show Hitboxes",   { 30.f, 240.f }));
         m->addChild(toggle(&g_features.show_hitboxes, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
         p->addChild(label("Show Trajectory", { 30.f, 210.f }));
-        m->addChild(toggle(&g_features.show_traj, menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
-        p->addChild(label("Trail Length", { 30.f, 170.f }));
+        m->addChild(toggle(&g_features.show_traj,     menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
+        p->addChild(label("Trail Length",    { 30.f, 170.f }));
         p->addChild(slider(&g_features.trail_length, 1.0f, 20.0f, { 250.f, 170.f }));
-        p->addChild(label("Particles", { 30.f, 130.f }));
+        p->addChild(label("Particles",       { 30.f, 130.f }));
         m->addChild(dropdown("Style", { "Default", "Neon", "Fire", "Ice" },
             &g_features.particle_style, { 300.f, 130.f }));
     }
 
     void build_audio(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("Mute SFX", { 30.f, 240.f }));
+        p->addChild(label("Mute SFX",     { 30.f, 240.f }));
         m->addChild(toggle(&g_features.mute_sfx, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
         p->addChild(label("Music Volume", { 30.f, 200.f }));
         p->addChild(slider(&g_features.music_vol, 0.f, 1.f, { 250.f, 200.f }));
-        p->addChild(label("SFX Volume", { 30.f, 160.f }));
-        p->addChild(slider(&g_features.sfx_vol, 0.f, 1.f, { 250.f, 160.f }));
+        p->addChild(label("SFX Volume",   { 30.f, 160.f }));
+        p->addChild(slider(&g_features.sfx_vol,   0.f, 1.f, { 250.f, 160.f }));
     }
 
     void build_misc(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("FPS Bypass", { 30.f, 240.f }));
+        p->addChild(label("FPS Bypass",     { 30.f, 240.f }));
         m->addChild(toggle(&g_features.fps_bypass, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
-        p->addChild(label("FPS Limit", { 30.f, 200.f }));
+        p->addChild(label("FPS Limit",      { 30.f, 200.f }));
         m->addChild(dropdown("FPS", { "30", "60", "120", "240", "Unlimited" },
             &g_features.fps_limit, { 300.f, 200.f }));
         p->addChild(label("Practice Music", { 30.f, 160.f }));
@@ -388,47 +397,32 @@ protected:
         auto dd = CCMenuItemSpriteExtra::create(
             m_dropdown_lbl, this, menu_selector(ModMenuPopup::onDropdownCycle));
         dd->setPosition({ 240.f, 100.f }); m->addChild(dd);
-
         p->addChild(label("Macro select", { 30.f, 100.f }));
     }
 
-    // ---- callbacks ----
+    // ---------- callbacks ----------
     void update_tab_visuals() {
         for (int i = 0; i < (int)m_tab_buttons.size(); i++) {
             m_tab_buttons[i]->setColor(i == m_active_tab ? ccWHITE : ccc3(150,150,150));
             m_tab_panels[i]->setVisible(i == m_active_tab);
         }
     }
-
     void onTabClicked(CCObject* s) {
         m_active_tab = static_cast<CCMenuItemSpriteExtra*>(s)->getTag();
         update_tab_visuals();
     }
-
-    void onToggle(CCObject* s) {
-        auto t = static_cast<CCMenuItemToggler*>(s);
-        // state pointer is not directly known — the toggler's m_toggled flips
-        // automatically; features are read live from g_features via their
-        // direct bindings when toggler is created (see note below).
-        log::debug("toggle flipped -> {}", t->isToggled());
-    }
-
+    void onToggle(CCObject*) {}
     void onSliderMoved(CCObject* s) {
         auto sl = static_cast<Slider*>(s);
         float* ptr = reinterpret_cast<float*>(sl->getTag());
         if (ptr) *ptr = sl->m_min + sl->getValue() * (sl->m_max - sl->m_min);
     }
-
-    void onDropdownClicked(CCObject*) {
-        log::debug("dropdown clicked");
-    }
-
+    void onDropdownClicked(CCObject*) {}
     void onDropdownCycle(CCObject*) {
         if (m_macro_names.empty()) return;
         m_selected = (m_selected + 1) % m_macro_names.size();
         m_dropdown_lbl->setString(m_macro_names[m_selected].c_str());
     }
-
     void onRecord(CCObject*) {
         auto name = m_name_input->getString();
         if (name.empty()) { m_status->setString("need name"); return; }
@@ -440,19 +434,16 @@ protected:
         }
         update_status();
     }
-
     void onPlay(CCObject*) {
         if (m_macro_names.empty()) return;
         bot_macro::start_playback(m_macro_names[m_selected]);
         update_status();
     }
-
     void onStop(CCObject*) {
         bot_macro::stop_playback();
         if (g_is_recording) bot_macro::stop_recording("stopped");
         update_status();
     }
-
     void update_status() {
         m_status->setString(
             g_is_recording ? "recording..." :
@@ -462,14 +453,17 @@ protected:
 public:
     static ModMenuPopup* create() {
         auto p = new ModMenuPopup();
-        if (p->init()) { p->autorelease(); return p; }
+        if (p->init(480.f, 340.f)) { p->autorelease(); return p; }
         delete p; return nullptr;
     }
 };
 
 // =============================================================
-//  KEYBINDS — F7 open menu, F8 rec toggle, F9 play toggle
+//  KEYBINDS — mobile não tem teclado, deixa F7/F8/F9 no PC só
+//  Mobile: chamar ModMenuPopup::create() de um botão no menu do jogo
+//  (ex: adicionar um CCMenuItemSpriteExtra no MainMenu)
 // =============================================================
+#if !defined(GEODE_IS_ANDROID) && !defined(GEODE_IS_IOS)
 class $modify(KeyDispHook, CCKeyboardDispatcher) {
     bool dispatchKeyboardMSG(enumKeyCodes key, bool down, bool repeat, double t) {
         if (down && !repeat) {
@@ -487,10 +481,40 @@ class $modify(KeyDispHook, CCKeyboardDispatcher) {
         return CCKeyboardDispatcher::dispatchKeyboardMSG(key, down, repeat, t);
     }
 };
+#endif
 
 // =============================================================
-//  LOAD ENTRY
+//  Mobile entry: botão no menu principal
+// =============================================================
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
+#include <Geode/modify/MenuLayer.hpp>
+class $modify(MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        auto btn = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Menu", "goldFont.fnt", "GJ_button_01.png", 0.7f),
+            this, menu_selector(MenuLayer::onOpenMenu));
+        btn->setPosition({ 60.f, 60.f });
+        this->getChildByID("bottom-menu")->addChild(btn);
+        return true;
+    }
+    void onOpenMenu(CCObject*) {
+        if (auto p = ModMenuPopup::create()) p->show();
+    }
+};
+#endif
+
+// =============================================================
+//  LOAD
 // =============================================================
 $on_mod(Loaded) {
-    log::info("geode menu loaded — F7 menu, F8 record, F9 play");
+    log::info("lunar_menu loaded — target: {}",
+#if defined(GEODE_IS_ANDROID)
+        "android-1.9.1"
+#elif defined(GEODE_IS_IOS)
+        "ios-1.9.1"
+#else
+        "pc-6.0.0"
+#endif
+    );
 }
