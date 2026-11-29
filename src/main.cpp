@@ -9,7 +9,7 @@
 using namespace geode::prelude;
 
 // =====================================================
-// LUNAR STATE
+// LUNAR STATE / SAVE
 // =====================================================
 
 struct LunarState {
@@ -31,6 +31,8 @@ struct LunarState {
 
     static inline float speedValue = 1.5f;
     static inline float jumpValue = 1.5f;
+
+    static inline int clickCount = 0;
 
     static void load() {
         if (loaded) return;
@@ -82,6 +84,26 @@ struct LunarState {
 };
 
 // =====================================================
+// CALLBACKS
+// =====================================================
+
+struct LunarCallbacks {
+    SEL_MenuHandler playerTab;
+    SEL_MenuHandler visualTab;
+
+    SEL_MenuHandler noclip;
+    SEL_MenuHandler speed;
+    SEL_MenuHandler jumpPower;
+    SEL_MenuHandler invisible;
+    SEL_MenuHandler autoClick;
+
+    SEL_MenuHandler hitbox;
+    SEL_MenuHandler hitboxDeath;
+    SEL_MenuHandler menuLayout;
+    SEL_MenuHandler stats;
+};
+
+// =====================================================
 // LUNAR UI
 // =====================================================
 
@@ -125,13 +147,18 @@ public:
     }
 
     static CCNode* create(
-        CCLayer* target
+        CCLayer* target,
+        LunarCallbacks callbacks,
+        CCNode*& playerPageOut,
+        CCNode*& visualPageOut
     ) {
         auto root = CCNode::create();
         if (!root) return nullptr;
 
         root->setContentSize({340.f, 255.f});
         root->setVisible(false);
+
+        // BACKGROUND
 
         auto bg = CCScale9Sprite::create("GJ_square02.png");
 
@@ -140,6 +167,8 @@ public:
             bg->setPosition({170.f, 127.5f});
             root->addChild(bg);
         }
+
+        // TITLE
 
         auto title = makeLabel("LUNAR MENU", 0.65f);
 
@@ -167,35 +196,45 @@ public:
         auto playerText = makeLabel("PLAYER", 0.42f);
         auto visualText = makeLabel("VISUAL", 0.42f);
 
-        auto playerTab = CCMenuItemLabel::create(
-            playerText,
-            target,
-            menu_selector(LunarPlayLayer::onPlayerTab)
-        );
+        if (playerText) {
+            auto playerTab = CCMenuItemLabel::create(
+                playerText,
+                target,
+                callbacks.playerTab
+            );
 
-        auto visualTab = CCMenuItemLabel::create(
-            visualText,
-            target,
-            menu_selector(LunarPlayLayer::onVisualTab)
-        );
-
-        if (playerTab) {
-            playerTab->setPosition({43.f, 164.f});
-            tabs->addChild(playerTab);
+            if (playerTab) {
+                playerTab->setPosition({43.f, 164.f});
+                tabs->addChild(playerTab);
+            }
         }
 
-        if (visualTab) {
-            visualTab->setPosition({43.f, 126.f});
-            tabs->addChild(visualTab);
+        if (visualText) {
+            auto visualTab = CCMenuItemLabel::create(
+                visualText,
+                target,
+                callbacks.visualTab
+            );
+
+            if (visualTab) {
+                visualTab->setPosition({43.f, 126.f});
+                tabs->addChild(visualTab);
+            }
         }
 
         // PLAYER PAGE
 
         auto playerPage = CCNode::create();
+
+        if (!playerPage) return nullptr;
+
         playerPage->setPosition({0.f, 0.f});
         root->addChild(playerPage, 2);
 
         auto playerMenu = CCMenu::create();
+
+        if (!playerMenu) return nullptr;
+
         playerMenu->setPosition({0.f, 0.f});
         playerPage->addChild(playerMenu);
 
@@ -216,11 +255,11 @@ public:
         };
 
         SEL_MenuHandler playerCallbacks[] = {
-            menu_selector(LunarPlayLayer::onNoclip),
-            menu_selector(LunarPlayLayer::onSpeed),
-            menu_selector(LunarPlayLayer::onJumpPower),
-            menu_selector(LunarPlayLayer::onInvisible),
-            menu_selector(LunarPlayLayer::onAutoClick)
+            callbacks.noclip,
+            callbacks.speed,
+            callbacks.jumpPower,
+            callbacks.invisible,
+            callbacks.autoClick
         };
 
         for (int i = 0; i < 5; i++) {
@@ -246,11 +285,17 @@ public:
         // VISUAL PAGE
 
         auto visualPage = CCNode::create();
+
+        if (!visualPage) return nullptr;
+
         visualPage->setPosition({0.f, 0.f});
         visualPage->setVisible(false);
         root->addChild(visualPage, 2);
 
         auto visualMenu = CCMenu::create();
+
+        if (!visualMenu) return nullptr;
+
         visualMenu->setPosition({0.f, 0.f});
         visualPage->addChild(visualMenu);
 
@@ -269,10 +314,10 @@ public:
         };
 
         SEL_MenuHandler visualCallbacks[] = {
-            menu_selector(LunarPlayLayer::onHitbox),
-            menu_selector(LunarPlayLayer::onHitboxDeath),
-            menu_selector(LunarPlayLayer::onMenuLayout),
-            menu_selector(LunarPlayLayer::onStats)
+            callbacks.hitbox,
+            callbacks.hitboxDeath,
+            callbacks.menuLayout,
+            callbacks.stats
         };
 
         for (int i = 0; i < 4; i++) {
@@ -295,13 +340,10 @@ public:
             );
         }
 
-        root->setUserObject(
-            "player-page", playerPage
-        );
+        // RETURN PAGES
 
-        root->setUserObject(
-            "visual-page", visualPage
-        );
+        playerPageOut = playerPage;
+        visualPageOut = visualPage;
 
         return root;
     }
@@ -315,18 +357,17 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
     struct Fields {
         CCNode* menuRoot = nullptr;
-        CCDrawNode* hitboxDraw = nullptr;
 
+        CCNode* playerPage = nullptr;
+        CCNode* visualPage = nullptr;
+
+        CCDrawNode* hitboxDraw = nullptr;
         CCLabelBMFont* statsLabel = nullptr;
 
         bool autoJumpHeld = false;
 
         float fpsTimer = 0.f;
         int frameCount = 0;
-
-        int clickCount = 0;
-        float cpsTimer = 0.f;
-        int currentCPS = 0;
     };
 
     bool init(
@@ -340,13 +381,42 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        m_fields->menuRoot = LunarUI::create(this);
+        // CALLBACKS
+
+        LunarCallbacks callbacks {
+            menu_selector(LunarPlayLayer::onPlayerTab),
+            menu_selector(LunarPlayLayer::onVisualTab),
+
+            menu_selector(LunarPlayLayer::onNoclip),
+            menu_selector(LunarPlayLayer::onSpeed),
+            menu_selector(LunarPlayLayer::onJumpPower),
+            menu_selector(LunarPlayLayer::onInvisible),
+            menu_selector(LunarPlayLayer::onAutoClick),
+
+            menu_selector(LunarPlayLayer::onHitbox),
+            menu_selector(LunarPlayLayer::onHitboxDeath),
+            menu_selector(LunarPlayLayer::onMenuLayout),
+            menu_selector(LunarPlayLayer::onStats)
+        };
+
+        // MENU
+
+        m_fields->menuRoot = LunarUI::create(
+            this,
+            callbacks,
+            m_fields->playerPage,
+            m_fields->visualPage
+        );
 
         if (m_fields->menuRoot) {
             m_fields->menuRoot->setPosition({
                 win.width / 2.f - 170.f,
                 win.height / 2.f - 127.f
             });
+
+            m_fields->menuRoot->setScale(
+                LunarState::menuLayout ? 0.85f : 1.f
+            );
 
             addChild(m_fields->menuRoot, 1000);
         }
@@ -365,24 +435,31 @@ class $modify(LunarPlayLayer, PlayLayer) {
             );
 
             auto menu = CCMenu::create();
-            menu->setPosition({0.f, 0.f});
 
-            if (button) {
-                button->setPosition({
-                    win.width - 38.f,
-                    win.height - 38.f
-                });
+            if (menu) {
+                menu->setPosition({0.f, 0.f});
 
-                menu->addChild(button);
-                addChild(menu, 2000);
+                if (button) {
+                    button->setPosition({
+                        win.width - 38.f,
+                        win.height - 38.f
+                    });
+
+                    menu->addChild(button);
+                    addChild(menu, 2000);
+                }
             }
         }
+
+        // HITBOX DRAW
 
         m_fields->hitboxDraw = CCDrawNode::create();
 
         if (m_fields->hitboxDraw) {
             addChild(m_fields->hitboxDraw, 900);
         }
+
+        // FPS / CPS
 
         m_fields->statsLabel = CCLabelBMFont::create(
             "FPS: 0 | CPS: 0",
@@ -392,9 +469,14 @@ class $modify(LunarPlayLayer, PlayLayer) {
         if (m_fields->statsLabel) {
             m_fields->statsLabel->setScale(0.4f);
             m_fields->statsLabel->setAnchorPoint({0.f, 1.f});
+
             m_fields->statsLabel->setPosition({
                 8.f, win.height - 8.f
             });
+
+            m_fields->statsLabel->setVisible(
+                LunarState::showStats
+            );
 
             addChild(m_fields->statsLabel, 2001);
         }
@@ -417,33 +499,19 @@ class $modify(LunarPlayLayer, PlayLayer) {
     }
 
     void onPlayerTab(CCObject*) {
-        if (!m_fields->menuRoot) return;
+        if (m_fields->playerPage)
+            m_fields->playerPage->setVisible(true);
 
-        auto player = static_cast<CCNode*>(
-            m_fields->menuRoot->getUserObject("player-page")
-        );
-
-        auto visual = static_cast<CCNode*>(
-            m_fields->menuRoot->getUserObject("visual-page")
-        );
-
-        if (player) player->setVisible(true);
-        if (visual) visual->setVisible(false);
+        if (m_fields->visualPage)
+            m_fields->visualPage->setVisible(false);
     }
 
     void onVisualTab(CCObject*) {
-        if (!m_fields->menuRoot) return;
+        if (m_fields->playerPage)
+            m_fields->playerPage->setVisible(false);
 
-        auto player = static_cast<CCNode*>(
-            m_fields->menuRoot->getUserObject("player-page")
-        );
-
-        auto visual = static_cast<CCNode*>(
-            m_fields->menuRoot->getUserObject("visual-page")
-        );
-
-        if (player) player->setVisible(false);
-        if (visual) visual->setVisible(true);
+        if (m_fields->visualPage)
+            m_fields->visualPage->setVisible(true);
     }
 
     // =================================================
@@ -534,13 +602,14 @@ class $modify(LunarPlayLayer, PlayLayer) {
     }
 
     // =================================================
-    // HITBOX DRAWING
+    // HITBOX
     // =================================================
 
     void drawHitboxes() {
         auto draw = m_fields->hitboxDraw;
 
-        if (!draw) return;
+        if (!draw)
+            return;
 
         draw->clear();
 
@@ -599,6 +668,9 @@ class $modify(LunarPlayLayer, PlayLayer) {
         if (!m_fields->statsLabel)
             return;
 
+        if (!LunarState::showStats)
+            return;
+
         m_fields->frameCount++;
         m_fields->fpsTimer += dt;
 
@@ -607,18 +679,18 @@ class $modify(LunarPlayLayer, PlayLayer) {
                 m_fields->frameCount / m_fields->fpsTimer
             );
 
-            m_fields->currentCPS = m_fields->clickCount;
+            int cps = LunarState::clickCount;
 
             m_fields->statsLabel->setString(
                 fmt::format(
                     "FPS: {} | CPS: {}",
                     fps,
-                    m_fields->currentCPS
+                    cps
                 ).c_str()
             );
 
             m_fields->frameCount = 0;
-            m_fields->clickCount = 0;
+            LunarState::clickCount = 0;
             m_fields->fpsTimer = 0.f;
         }
     }
@@ -630,7 +702,11 @@ class $modify(LunarPlayLayer, PlayLayer) {
     void updateAutoClick() {
         auto player = m_player1;
 
-        if (!LunarState::autoClick || !player || player->m_isDead) {
+        if (
+            !LunarState::autoClick ||
+            !player ||
+            player->m_isDead
+        ) {
             if (m_fields->autoJumpHeld && player) {
                 player->releaseButton(PlayerButton::Jump);
             }
@@ -639,12 +715,18 @@ class $modify(LunarPlayLayer, PlayLayer) {
             return;
         }
 
-        if (player->m_isOnGround && !m_fields->autoJumpHeld) {
+        if (
+            player->m_isOnGround &&
+            !m_fields->autoJumpHeld
+        ) {
             player->pushButton(PlayerButton::Jump);
             m_fields->autoJumpHeld = true;
         }
 
-        if (!player->m_isOnGround && m_fields->autoJumpHeld) {
+        if (
+            !player->m_isOnGround &&
+            m_fields->autoJumpHeld
+        ) {
             player->releaseButton(PlayerButton::Jump);
             m_fields->autoJumpHeld = false;
         }
@@ -670,8 +752,8 @@ class $modify(LunarPlayLayer, PlayLayer) {
 class $modify(LunarPlayer, PlayerObject) {
 
     struct Fields {
-        bool invisibleApplied = false;
         bool speedCaptured = false;
+        bool invisibleApplied = false;
 
         float originalSpeed = 1.f;
         GLubyte originalOpacity = 255;
@@ -679,6 +761,8 @@ class $modify(LunarPlayer, PlayerObject) {
 
     void update(float dt) {
         PlayerObject::update(dt);
+
+        // SPEED
 
         if (LunarState::speed && !m_isDead) {
             if (!m_fields->speedCaptured) {
@@ -693,26 +777,43 @@ class $modify(LunarPlayer, PlayerObject) {
             m_fields->speedCaptured = false;
         }
 
+        // INVISIBLE FAKE
+
         if (LunarState::invisible && !m_fields->invisibleApplied) {
             m_fields->originalOpacity = getOpacity();
+
             setOpacity(0);
+
             m_fields->invisibleApplied = true;
         }
-        else if (!LunarState::invisible && m_fields->invisibleApplied) {
+        else if (
+            !LunarState::invisible &&
+            m_fields->invisibleApplied
+        ) {
             setOpacity(m_fields->originalOpacity);
             m_fields->invisibleApplied = false;
         }
     }
 
-    void pushButton(PlayerButton button) {
+    // =================================================
+    // JUMP POWER + CLICK COUNTER
+    // =================================================
+
+    bool pushButton(PlayerButton button) {
         bool wasGrounded = m_isOnGround;
 
-        PlayerObject::pushButton(button);
+        bool result = PlayerObject::pushButton(button);
 
-        if (button == PlayerButton::Jump && wasGrounded) {
-            if (LunarState::jumpPower) {
-                m_yVelocity *= LunarState::jumpValue;
-            }
+        LunarState::clickCount++;
+
+        if (
+            button == PlayerButton::Jump &&
+            wasGrounded &&
+            LunarState::jumpPower
+        ) {
+            m_yVelocity *= LunarState::jumpValue;
         }
+
+        return result;
     }
 };
