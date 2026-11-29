@@ -537,8 +537,8 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
     void releaseBotInput() {
         if (m_fields->holdingJump) {
-            this->releaseButton(1, true);
-            this->releaseButton(1, false);
+            this->releaseButton(static_cast<PlayerButton>(1), true);
+            this->releaseButton(static_cast<PlayerButton>(1), false);
             m_fields->holdingJump = false;
             m_fields->holdTimer = 0.f;
         }
@@ -546,8 +546,8 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
     void pressBotInput(float holdDuration) {
         if (!m_fields->holdingJump) {
-            this->pushButton(1, true);
-            this->pushButton(1, false);
+            this->pushButton(static_cast<PlayerButton>(1), true);
+            this->pushButton(static_cast<PlayerButton>(1), false);
             m_fields->holdingJump = true;
         }
         if (holdDuration > m_fields->holdTimer) {
@@ -565,7 +565,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
         bool stepUpAhead = false;
         bool floorAhead = false;
         float nearestHazardDx = 999999.f;
-        float stepHeight = 0.f;
 
         for (unsigned int i = 0; i < m_objects->count(); i++) {
             auto obj = static_cast<GameObject*>(m_objects->objectAtIndex(i));
@@ -582,7 +581,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
             bool isHazard = (obj->m_objectType == GameObjectType::Hazard);
 
             if (isHazard) {
-                // Espinhos / perigos próximos à altura do jogador
                 if (std::abs(dy) <= 46.f && dx >= 6.f) {
                     hazardAhead = true;
                     if (dx < nearestHazardDx) {
@@ -590,35 +588,27 @@ class $modify(LunarPlayLayer, PlayLayer) {
                     }
                 }
             } else {
-                // Blocos / plataformas / degraus à frente
                 if (dx > 8.f && dx <= 44.f) {
                     floorAhead = true;
                     if (dy >= 14.f && dy <= 64.f) {
                         stepUpAhead = true;
-                        if (dy > stepHeight) {
-                            stepHeight = dy;
-                        }
                     }
                 }
             }
         }
 
-        // 1) Salto antes de espinhos ou pilhas de blocos perigosos
         if (hazardAhead && nearestHazardDx <= 46.f && (onGround || p1->m_yVelocity <= 2.5f)) {
             return true;
         }
 
-        // 2) Salto para subir degraus ou plataformas mais altas (como nas curvas do editor)
         if (stepUpAhead && (onGround || p1->m_yVelocity <= 1.5f)) {
             return true;
         }
 
-        // 3) Salto na borda de plataforma quando há queda/abismo à frente
         if (onGround && !floorAhead && pPos.y > 25.f) {
             return true;
         }
 
-        // 4) Queda livre abaixo do nível de apoio sem chão imediato
         if (!onGround && !floorAhead && p1->m_yVelocity < -AUTOPLAY_LEDGE_DROP_Y && hazardAhead) {
             return true;
         }
@@ -648,20 +638,10 @@ class $modify(LunarPlayLayer, PlayLayer) {
         }
     }
 
-    void update(float dt) {
-        PlayLayer::update(dt);
-        updateAutoPlay(dt);
-    }
-
-    void destroyPlayer(PlayerObject* player, GameObject* obj) {
-        if (getToggleState("noclip")) {
-            return;
-        }
-        PlayLayer::destroyPlayer(player, obj);
-    }
-
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
+
+        updateAutoPlay(dt);
 
         bool enabled = getToggleState("hitboxes");
 
@@ -680,6 +660,13 @@ class $modify(LunarPlayLayer, PlayLayer) {
         }
 
         m_fields->wasOn = enabled;
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* obj) {
+        if (getToggleState("noclip")) {
+            return;
+        }
+        PlayLayer::destroyPlayer(player, obj);
     }
 };
 
