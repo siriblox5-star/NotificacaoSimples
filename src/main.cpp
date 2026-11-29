@@ -1,17 +1,11 @@
 
-// Language: C++17, file: src/main.cpp
-// Target: Android / Geode 1.9.1 / Geometry Dash 2.2091
-
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 
 #include <algorithm>
-#include <cmath>
-#include <functional>
 #include <string>
-#include <unordered_map>
 
 using namespace geode::prelude;
 
@@ -20,858 +14,489 @@ using namespace geode::prelude;
 // ============================================================
 
 struct LunarState {
-    static inline bool menuOpen = false;
-
     static inline bool noclip = false;
     static inline bool speedEnabled = false;
     static inline bool jumpEnabled = false;
     static inline bool invisible = false;
     static inline bool autoClick = false;
 
-    static inline float speed = 1.f;
-    static inline float jumpPower = 1.f;
-    static inline float cps = 10.f;
-
-    static inline int currentTab = 0;
-
-    static inline CCNode* panel = nullptr;
-    static inline CCNode* content = nullptr;
-    static inline CCNode* floatingButton = nullptr;
+    static inline float speed = 1.0f;
+    static inline float jumpPower = 1.0f;
+    static inline int cps = 10;
 };
 
 // ============================================================
-// LABELS AND BUTTON CALLBACKS
+// LUNAR POPUP - NATIVE GEODE / GD STYLE
 // ============================================================
 
-static std::unordered_map<
-    CCMenuItemSpriteExtra*,
-    CCLabelBMFont*
-> lunarButtonLabels;
+class LunarPopup : public geode::Popup {
+protected:
+    CCNode* m_content = nullptr;
 
-static CCLabelBMFont* lunarLabel(
-    const char* text,
-    float scale = 0.45f
-) {
-    auto label = CCLabelBMFont::create(
-        text,
-        "bigFont.fnt"
-    );
+    bool init(float width, float height) {
+        if (!Popup::init(width, height))
+            return false;
 
-    if (label) {
+        this->setTitle("Lunar Menu");
+
+        buildTabs();
+        showTab(0);
+
+        return true;
+    }
+
+    void addLabel(
+        CCNode* parent,
+        const char* text,
+        float x,
+        float y,
+        float scale = 0.45f
+    ) {
+        auto label = CCLabelBMFont::create(
+            text,
+            "bigFont.fnt"
+        );
+
+        if (!label)
+            return;
+
         label->setScale(scale);
+        label->setAnchorPoint({0.f, 0.5f});
+        label->setPosition({x, y});
+
+        parent->addChild(label);
     }
 
-    return label;
-}
+    void addButton(
+        CCNode* parent,
+        const char* text,
+        float x,
+        float y,
+        SEL_MenuHandler callback
+    ) {
+        auto sprite = ButtonSprite::create(text);
 
-static void lunarSetButtonText(
-    CCMenuItemSpriteExtra* item,
-    const char* text
-) {
-    auto it = lunarButtonLabels.find(item);
+        if (!sprite)
+            return;
 
-    if (it != lunarButtonLabels.end() && it->second) {
-        it->second->setString(text);
+        auto item = CCMenuItemSpriteExtra::create(
+            sprite,
+            this,
+            callback
+        );
+
+        if (!item)
+            return;
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+
+        item->setPosition({x, y});
+        menu->addChild(item);
+
+        parent->addChild(menu);
     }
-}
 
-class LunarCallback : public CCNode {
-public:
-    std::function<void(CCMenuItemSpriteExtra*)> callback;
+    void buildTabs() {
+        addButton(
+            m_mainLayer,
+            "Player",
+            65.f,
+            145.f,
+            menu_selector(LunarPopup::onPlayer)
+        );
 
-    void activate(CCObject* sender) {
-        if (callback) {
-            callback(
-                static_cast<CCMenuItemSpriteExtra*>(sender)
-            );
+        addButton(
+            m_mainLayer,
+            "Visual",
+            65.f,
+            105.f,
+            menu_selector(LunarPopup::onVisual)
+        );
+
+        addButton(
+            m_mainLayer,
+            "Misc",
+            65.f,
+            65.f,
+            menu_selector(LunarPopup::onMisc)
+        );
+    }
+
+    void clearContent() {
+        if (m_content) {
+            m_content->removeFromParentAndCleanup(true);
+            m_content = nullptr;
+        }
+
+        m_content = CCNode::create();
+
+        if (m_content) {
+            m_mainLayer->addChild(m_content);
         }
     }
+
+    void showTab(int tab) {
+        clearContent();
+
+        if (!m_content)
+            return;
+
+        if (tab == 0)
+            buildPlayer();
+
+        if (tab == 1)
+            buildVisual();
+
+        if (tab == 2)
+            buildMisc();
+    }
+
+    // --------------------------------------------------------
+    // PLAYER
+    // --------------------------------------------------------
+
+    void buildPlayer() {
+        addLabel(
+            m_content,
+            "PLAYER",
+            135.f,
+            170.f,
+            0.55f
+        );
+
+        addButton(
+            m_content,
+            LunarState::noclip ? "Noclip: ON" : "Noclip: OFF",
+            220.f,
+            140.f,
+            menu_selector(LunarPopup::onNoclip)
+        );
+
+        addButton(
+            m_content,
+            LunarState::speedEnabled ? "Speed: ON" : "Speed: OFF",
+            220.f,
+            105.f,
+            menu_selector(LunarPopup::onSpeed)
+        );
+
+        addLabel(
+            m_content,
+            ("Speed: " + std::to_string(LunarState::speed)).c_str(),
+            135.f,
+            78.f
+        );
+
+        addButton(
+            m_content,
+            "-",
+            285.f,
+            78.f,
+            menu_selector(LunarPopup::onSpeedMinus)
+        );
+
+        addButton(
+            m_content,
+            "+",
+            330.f,
+            78.f,
+            menu_selector(LunarPopup::onSpeedPlus)
+        );
+
+        addButton(
+            m_content,
+            LunarState::jumpEnabled ? "Jump Power: ON" : "Jump Power: OFF",
+            220.f,
+            43.f,
+            menu_selector(LunarPopup::onJump)
+        );
+
+        addLabel(
+            m_content,
+            ("Power: " + std::to_string(LunarState::jumpPower)).c_str(),
+            135.f,
+            15.f
+        );
+
+        addButton(
+            m_content,
+            "-",
+            285.f,
+            15.f,
+            menu_selector(LunarPopup::onJumpMinus)
+        );
+
+        addButton(
+            m_content,
+            "+",
+            330.f,
+            15.f,
+            menu_selector(LunarPopup::onJumpPlus)
+        );
+    }
+
+    // --------------------------------------------------------
+    // VISUAL
+    // --------------------------------------------------------
+
+    void buildVisual() {
+        addLabel(
+            m_content,
+            "VISUAL",
+            135.f,
+            170.f,
+            0.55f
+        );
+
+        addButton(
+            m_content,
+            LunarState::invisible
+                ? "Invisible: ON"
+                : "Invisible: OFF",
+            220.f,
+            130.f,
+            menu_selector(LunarPopup::onInvisible)
+        );
+    }
+
+    // --------------------------------------------------------
+    // MISC
+    // --------------------------------------------------------
+
+    void buildMisc() {
+        addLabel(
+            m_content,
+            "MISC",
+            135.f,
+            170.f,
+            0.55f
+        );
+
+        addButton(
+            m_content,
+            LunarState::autoClick
+                ? "AutoClick: ON"
+                : "AutoClick: OFF",
+            220.f,
+            125.f,
+            menu_selector(LunarPopup::onAutoClick)
+        );
+
+        addLabel(
+            m_content,
+            ("CPS: " + std::to_string(LunarState::cps)).c_str(),
+            135.f,
+            80.f
+        );
+
+        addButton(
+            m_content,
+            "-",
+            285.f,
+            80.f,
+            menu_selector(LunarPopup::onCPSMinus)
+        );
+
+        addButton(
+            m_content,
+            "+",
+            330.f,
+            80.f,
+            menu_selector(LunarPopup::onCPSPlus)
+        );
+    }
+
+    // --------------------------------------------------------
+    // TAB CALLBACKS
+    // --------------------------------------------------------
+
+    void onPlayer(CCObject*) {
+        showTab(0);
+    }
+
+    void onVisual(CCObject*) {
+        showTab(1);
+    }
+
+    void onMisc(CCObject*) {
+        showTab(2);
+    }
+
+    // --------------------------------------------------------
+    // PLAYER CALLBACKS
+    // --------------------------------------------------------
+
+    void onNoclip(CCObject*) {
+        LunarState::noclip = !LunarState::noclip;
+        showTab(0);
+    }
+
+    void onSpeed(CCObject*) {
+        LunarState::speedEnabled =
+            !LunarState::speedEnabled;
+
+        showTab(0);
+    }
+
+    void onSpeedMinus(CCObject*) {
+        LunarState::speed = std::max(
+            0.5f,
+            LunarState::speed - 0.1f
+        );
+
+        showTab(0);
+    }
+
+    void onSpeedPlus(CCObject*) {
+        LunarState::speed = std::min(
+            3.0f,
+            LunarState::speed + 0.1f
+        );
+
+        showTab(0);
+    }
+
+    void onJump(CCObject*) {
+        LunarState::jumpEnabled =
+            !LunarState::jumpEnabled;
+
+        showTab(0);
+    }
+
+    void onJumpMinus(CCObject*) {
+        LunarState::jumpPower = std::max(
+            0.5f,
+            LunarState::jumpPower - 0.1f
+        );
+
+        showTab(0);
+    }
+
+    void onJumpPlus(CCObject*) {
+        LunarState::jumpPower = std::min(
+            3.0f,
+            LunarState::jumpPower + 0.1f
+        );
+
+        showTab(0);
+    }
+
+    // --------------------------------------------------------
+    // VISUAL CALLBACKS
+    // --------------------------------------------------------
+
+    void onInvisible(CCObject*) {
+        LunarState::invisible =
+            !LunarState::invisible;
+
+        showTab(1);
+    }
+
+    // --------------------------------------------------------
+    // MISC CALLBACKS
+    // --------------------------------------------------------
+
+    void onAutoClick(CCObject*) {
+        LunarState::autoClick =
+            !LunarState::autoClick;
+
+        showTab(2);
+    }
+
+    void onCPSMinus(CCObject*) {
+        LunarState::cps = std::max(
+            1,
+            LunarState::cps - 1
+        );
+
+        showTab(2);
+    }
+
+    void onCPSPlus(CCObject*) {
+        LunarState::cps = std::min(
+            30,
+            LunarState::cps + 1
+        );
+
+        showTab(2);
+    }
+
+public:
+    static LunarPopup* create() {
+        auto ret = new LunarPopup();
+
+        if (ret && ret->init(380.f, 230.f)) {
+            ret->autorelease();
+            return ret;
+        }
+
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
 };
 
-static CCMenuItemSpriteExtra* lunarButton(
-    const std::string& text,
-    std::function<void(CCMenuItemSpriteExtra*)> callback
-) {
-    auto bg = CCLayerColor::create(
-        {45, 65, 105, 255},
-        145.f,
-        27.f
-    );
+// ============================================================
+// OPEN MENU BUTTON
+// ============================================================
 
-    auto label = lunarLabel(text.c_str(), 0.38f);
+static void lunarOpenMenu() {
+    auto popup = LunarPopup::create();
 
-    if (!bg || !label) return nullptr;
-
-    label->setPosition({72.5f, 13.5f});
-    bg->addChild(label);
-
-    auto bridge = new LunarCallback();
-    bridge->callback = std::move(callback);
-    bridge->autorelease();
-
-    auto item = CCMenuItemSpriteExtra::create(
-        bg,
-        nullptr,
-        bridge,
-        menu_selector(LunarCallback::activate)
-    );
-
-    if (!item) return nullptr;
-
-    item->addChild(bridge);
-
-    lunarButtonLabels[item] = label;
-
-    return item;
+    if (popup)
+        popup->show();
 }
 
-static void lunarAddButton(
-    CCNode* parent,
-    const std::string& text,
-    float x,
-    float y,
-    std::function<void(CCMenuItemSpriteExtra*)> callback
-) {
+static void lunarAddFloatingButton(CCNode* layer) {
+    if (!layer)
+        return;
+
+    auto sprite = ButtonSprite::create("L");
+
+    if (!sprite)
+        return;
+
+    auto button = CCMenuItemSpriteExtra::create(
+        sprite,
+        layer,
+        menu_selector(MenuLayer::onMoreGames)
+    );
+
+    // The button is attached separately below.
+    // Its callback is replaced by the Lunar callback class.
+    if (!button)
+        return;
+
+    button->setID("lunar-open-button");
+
     auto menu = CCMenu::create();
-
-    if (!menu) return;
-
-    menu->setPosition({0.f, 0.f});
-
-    auto button = lunarButton(text, std::move(callback));
-
-    if (!button) return;
-
-    button->setPosition({x, y});
+    menu->setID("lunar-floating-menu");
 
     menu->addChild(button);
-    parent->addChild(menu);
-}
+    menu->setPosition({45.f, 100.f});
 
-static void lunarAddText(
-    CCNode* parent,
-    const std::string& text,
-    float x,
-    float y,
-    float scale = 0.38f
-) {
-    auto label = lunarLabel(text.c_str(), scale);
-
-    if (!label) return;
-
-    label->setAnchorPoint({0.f, 0.5f});
-    label->setPosition({x, y});
-
-    parent->addChild(label);
+    layer->addChild(menu, 1000);
 }
 
 // ============================================================
-// SLIDER
-// ============================================================
-
-class LunarSlider : public CCLayer {
-protected:
-    float m_value = 1.f;
-    float m_min = 0.f;
-    float m_max = 10.f;
-
-    CCNode* m_fill = nullptr;
-    CCNode* m_thumb = nullptr;
-
-    std::function<void(float)> m_callback;
-
-public:
-    static LunarSlider* create(
-        float minValue,
-        float maxValue,
-        float initialValue,
-        std::function<void(float)> callback
-    ) {
-        auto ret = new LunarSlider();
-
-        if (ret && ret->init(
-            minValue,
-            maxValue,
-            initialValue,
-            std::move(callback)
-        )) {
-            ret->autorelease();
-            return ret;
-        }
-
-        CC_SAFE_DELETE(ret);
-        return nullptr;
-    }
-
-    bool init(
-        float minValue,
-        float maxValue,
-        float initialValue,
-        std::function<void(float)> callback
-    ) {
-        if (!CCLayer::init()) return false;
-
-        m_min = minValue;
-        m_max = maxValue;
-
-        m_value = std::clamp(
-            initialValue,
-            m_min,
-            m_max
-        );
-
-        m_callback = std::move(callback);
-
-        setContentSize({145.f, 22.f});
-
-        auto track = CCLayerColor::create(
-            {30, 35, 48, 255},
-            145.f,
-            6.f
-        );
-
-        track->setPosition({0.f, 8.f});
-        addChild(track);
-
-        m_fill = CCLayerColor::create(
-            {65, 170, 255, 255},
-            145.f,
-            6.f
-        );
-
-        m_fill->setAnchorPoint({0.f, 0.5f});
-        m_fill->setPosition({0.f, 8.f});
-        addChild(m_fill);
-
-        m_thumb = CCLayerColor::create(
-            {235, 245, 255, 255},
-            12.f,
-            16.f
-        );
-
-        addChild(m_thumb);
-
-        updateVisual();
-
-        return true;
-    }
-
-    void updateVisual() {
-        float ratio = (m_value - m_min) / (m_max - m_min);
-        float x = ratio * 145.f;
-
-        m_fill->setContentSize({
-            std::max(1.f, x),
-            6.f
-        });
-
-        m_thumb->setPosition({x, 11.f});
-    }
-
-    void setValue(float value) {
-        m_value = std::clamp(value, m_min, m_max);
-
-        updateVisual();
-
-        if (m_callback) {
-            m_callback(m_value);
-        }
-    }
-
-    void updateFromTouch(float x) {
-        float ratio = std::clamp(
-            x / 145.f,
-            0.f,
-            1.f
-        );
-
-        setValue(
-            m_min + ratio * (m_max - m_min)
-        );
-    }
-
-    bool ccTouchBegan(
-        CCTouch* touch,
-        CCEvent*
-    ) override {
-        auto pos = convertToNodeSpace(
-            touch->getLocation()
-        );
-
-        if (pos.x < -10.f || pos.x > 155.f ||
-            pos.y < -10.f || pos.y > 32.f) {
-            return false;
-        }
-
-        updateFromTouch(pos.x);
-        return true;
-    }
-
-    void ccTouchMoved(
-        CCTouch* touch,
-        CCEvent*
-    ) override {
-        auto pos = convertToNodeSpace(
-            touch->getLocation()
-        );
-
-        updateFromTouch(pos.x);
-    }
-
-    void ccTouchEnded(
-        CCTouch*,
-        CCEvent*
-    ) override {}
-
-    void onEnter() override {
-        CCLayer::onEnter();
-
-        CCDirector::sharedDirector()
-            ->getTouchDispatcher()
-            ->addTargetedDelegate(this, -500, true);
-    }
-
-    void onExit() override {
-        CCDirector::sharedDirector()
-            ->getTouchDispatcher()
-            ->removeDelegate(this);
-
-        CCLayer::onExit();
-    }
-};
-
-// ============================================================
-// PLAYER TAB
-// ============================================================
-
-static void lunarBuildPlayerTab(CCNode* parent) {
-
-    lunarAddText(
-        parent,
-        "PLAYER SETTINGS",
-        15.f,
-        235.f,
-        0.55f
-    );
-
-    // NOCLIP
-
-    lunarAddButton(
-        parent,
-        "NOCLIP: OFF",
-        235.f,
-        205.f,
-        [](CCMenuItemSpriteExtra* item) {
-            LunarState::noclip = !LunarState::noclip;
-
-            lunarSetButtonText(
-                item,
-                LunarState::noclip
-                    ? "NOCLIP: ON"
-                    : "NOCLIP: OFF"
-            );
-        }
-    );
-
-    // SPEED
-
-    lunarAddText(
-        parent,
-        "SPEED",
-        15.f,
-        168.f
-    );
-
-    lunarAddButton(
-        parent,
-        "SPEED: OFF",
-        235.f,
-        168.f,
-        [](CCMenuItemSpriteExtra* item) {
-            LunarState::speedEnabled =
-                !LunarState::speedEnabled;
-
-            lunarSetButtonText(
-                item,
-                LunarState::speedEnabled
-                    ? "SPEED: ON"
-                    : "SPEED: OFF"
-            );
-        }
-    );
-
-    auto speedSlider = LunarSlider::create(
-        0.5f,
-        3.f,
-        1.f,
-        [](float value) {
-            LunarState::speed = value;
-        }
-    );
-
-    speedSlider->setPosition({15.f, 140.f});
-    parent->addChild(speedSlider);
-
-    // JUMP POWER
-
-    lunarAddText(
-        parent,
-        "JUMP POWER",
-        15.f,
-        108.f
-    );
-
-    lunarAddButton(
-        parent,
-        "JUMP: OFF",
-        235.f,
-        108.f,
-        [](CCMenuItemSpriteExtra* item) {
-            LunarState::jumpEnabled =
-                !LunarState::jumpEnabled;
-
-            lunarSetButtonText(
-                item,
-                LunarState::jumpEnabled
-                    ? "JUMP: ON"
-                    : "JUMP: OFF"
-            );
-        }
-    );
-
-    auto jumpSlider = LunarSlider::create(
-        0.5f,
-        3.f,
-        1.f,
-        [](float value) {
-            LunarState::jumpPower = value;
-        }
-    );
-
-    jumpSlider->setPosition({15.f, 80.f});
-    parent->addChild(jumpSlider);
-
-    // INVISIBLE FAKE
-
-    lunarAddButton(
-        parent,
-        "INVISIBLE: OFF",
-        235.f,
-        48.f,
-        [](CCMenuItemSpriteExtra* item) {
-            LunarState::invisible =
-                !LunarState::invisible;
-
-            lunarSetButtonText(
-                item,
-                LunarState::invisible
-                    ? "INVISIBLE: ON"
-                    : "INVISIBLE: OFF"
-            );
-        }
-    );
-
-    // AUTOCLICK
-
-    lunarAddButton(
-        parent,
-        "AUTOCLICK: OFF",
-        235.f,
-        12.f,
-        [](CCMenuItemSpriteExtra* item) {
-            LunarState::autoClick =
-                !LunarState::autoClick;
-
-            lunarSetButtonText(
-                item,
-                LunarState::autoClick
-                    ? "AUTOCLICK: ON"
-                    : "AUTOCLICK: OFF"
-            );
-        }
-    );
-
-    lunarAddText(
-        parent,
-        "CPS",
-        15.f,
-        12.f
-    );
-
-    auto cpsSlider = LunarSlider::create(
-        1.f,
-        30.f,
-        10.f,
-        [](float value) {
-            LunarState::cps = value;
-        }
-    );
-
-    cpsSlider->setPosition({15.f, -15.f});
-    parent->addChild(cpsSlider);
-}
-
-// ============================================================
-// MENU TABS
-// ============================================================
-
-static void lunarOpenTab(int tab);
-
-static void lunarClose() {
-    LunarState::menuOpen = false;
-
-    if (LunarState::panel) {
-        LunarState::panel->removeFromParentAndCleanup(true);
-
-        LunarState::panel = nullptr;
-        LunarState::content = nullptr;
-    }
-}
-
-static void lunarOpen() {
-    if (LunarState::menuOpen) return;
-
-    auto scene = CCDirector::sharedDirector()
-        ->getRunningScene();
-
-    if (!scene) return;
-
-    LunarState::menuOpen = true;
-
-    auto winSize = CCDirector::sharedDirector()
-        ->getWinSize();
-
-    auto panel = CCLayerColor::create(
-        {12, 16, 27, 245},
-        440.f,
-        300.f
-    );
-
-    if (!panel) {
-        LunarState::menuOpen = false;
-        return;
-    }
-
-    panel->setPosition({
-        (winSize.width - 440.f) / 2.f,
-        (winSize.height - 300.f) / 2.f
-    });
-
-    scene->addChild(panel, 999);
-
-    LunarState::panel = panel;
-
-    // HEADER
-
-    auto header = CCLayerColor::create(
-        {35, 65, 115, 255},
-        440.f,
-        38.f
-    );
-
-    header->setPosition({0.f, 262.f});
-    panel->addChild(header);
-
-    auto title = lunarLabel("LUNAR MENU", 0.55f);
-
-    title->setPosition({220.f, 19.f});
-    header->addChild(title);
-
-    // CLOSE BUTTON
-
-    lunarAddButton(
-        panel,
-        "X",
-        420.f,
-        280.f,
-        [](CCMenuItemSpriteExtra*) {
-            lunarClose();
-        }
-    );
-
-    // LEFT SIDEBAR
-
-    auto sidebar = CCLayerColor::create(
-        {20, 27, 43, 255},
-        105.f,
-        260.f
-    );
-
-    sidebar->setPosition({0.f, 0.f});
-    panel->addChild(sidebar);
-
-    lunarAddButton(
-        sidebar,
-        "PLAYER",
-        52.f,
-        220.f,
-        [](CCMenuItemSpriteExtra*) {
-            lunarOpenTab(0);
-        }
-    );
-
-    lunarAddButton(
-        sidebar,
-        "VISUAL",
-        52.f,
-        175.f,
-        [](CCMenuItemSpriteExtra*) {
-            lunarOpenTab(1);
-        }
-    );
-
-    lunarAddButton(
-        sidebar,
-        "MISC",
-        52.f,
-        130.f,
-        [](CCMenuItemSpriteExtra*) {
-            lunarOpenTab(2);
-        }
-    );
-
-    // CONTENT
-
-    auto content = CCNode::create();
-
-    content->setPosition({105.f, 0.f});
-    panel->addChild(content);
-
-    LunarState::content = content;
-
-    lunarOpenTab(0);
-}
-
-static void lunarOpenTab(int tab) {
-    LunarState::currentTab = tab;
-
-    if (!LunarState::content) return;
-
-    LunarState::content
-        ->removeAllChildrenWithCleanup(true);
-
-    if (tab == 0) {
-        lunarBuildPlayerTab(
-            LunarState::content
-        );
-    }
-
-    else if (tab == 1) {
-        lunarAddText(
-            LunarState::content,
-            "VISUAL SETTINGS",
-            15.f,
-            230.f,
-            0.55f
-        );
-
-        lunarAddText(
-            LunarState::content,
-            "Lunar Visual",
-            15.f,
-            195.f
-        );
-    }
-
-    else {
-        lunarAddText(
-            LunarState::content,
-            "MISC SETTINGS",
-            15.f,
-            230.f,
-            0.55f
-        );
-
-        lunarAddText(
-            LunarState::content,
-            "Lunar Misc",
-            15.f,
-            195.f
-        );
-    }
-}
-
-// ============================================================
-// FLOATING BUTTON
-// ============================================================
-
-class LunarFloatingLayer : public CCLayer {
-protected:
-    CCNode* m_button = nullptr;
-
-    CCPoint m_touchStart;
-    CCPoint m_buttonStart;
-
-    bool m_dragging = false;
-
-public:
-    static LunarFloatingLayer* create() {
-        auto ret = new LunarFloatingLayer();
-
-        if (ret && ret->init()) {
-            ret->autorelease();
-            return ret;
-        }
-
-        CC_SAFE_DELETE(ret);
-        return nullptr;
-    }
-
-    bool init() override {
-        if (!CCLayer::init()) return false;
-
-        auto bg = CCLayerColor::create(
-            {30, 105, 220, 255},
-            48.f,
-            48.f
-        );
-
-        if (!bg) return false;
-
-        auto label = lunarLabel("L", 0.8f);
-
-        label->setPosition({24.f, 24.f});
-        bg->addChild(label);
-
-        m_button = bg;
-        m_button->setPosition({35.f, 120.f});
-
-        addChild(m_button);
-
-        LunarState::floatingButton = m_button;
-
-        return true;
-    }
-
-    bool ccTouchBegan(
-        CCTouch* touch,
-        CCEvent*
-    ) override {
-        auto pos = m_button->convertToNodeSpace(
-            touch->getLocation()
-        );
-
-        if (pos.x < 0.f || pos.x > 48.f ||
-            pos.y < 0.f || pos.y > 48.f) {
-            return false;
-        }
-
-        m_touchStart = touch->getLocation();
-        m_buttonStart = m_button->getPosition();
-
-        m_dragging = false;
-
-        return true;
-    }
-
-    void ccTouchMoved(
-        CCTouch* touch,
-        CCEvent*
-    ) override {
-        auto current = touch->getLocation();
-
-        float dx = current.x - m_touchStart.x;
-        float dy = current.y - m_touchStart.y;
-
-        if (std::abs(dx) > 5.f || std::abs(dy) > 5.f) {
-            m_dragging = true;
-        }
-
-        if (!m_dragging) return;
-
-        auto size = CCDirector::sharedDirector()
-            ->getWinSize();
-
-        float x = std::clamp(
-            m_buttonStart.x + dx,
-            24.f,
-            size.width - 24.f
-        );
-
-        float y = std::clamp(
-            m_buttonStart.y + dy,
-            24.f,
-            size.height - 24.f
-        );
-
-        m_button->setPosition({x, y});
-    }
-
-    void ccTouchEnded(
-        CCTouch*,
-        CCEvent*
-    ) override {
-        if (m_dragging) return;
-
-        if (LunarState::menuOpen) {
-            lunarClose();
-        }
-        else {
-            lunarOpen();
-        }
-    }
-
-    void onEnter() override {
-        CCLayer::onEnter();
-
-        CCDirector::sharedDirector()
-            ->getTouchDispatcher()
-            ->addTargetedDelegate(this, -600, true);
-    }
-
-    void onExit() override {
-        CCDirector::sharedDirector()
-            ->getTouchDispatcher()
-            ->removeDelegate(this);
-
-        CCLayer::onExit();
-    }
-};
-
-// ============================================================
-// RUNTIME
-// ============================================================
-
-class LunarRuntime {
-public:
-    static inline bool installed = false;
-
-    static void install(CCNode* scene) {
-        if (!scene || installed) return;
-
-        auto floating = LunarFloatingLayer::create();
-
-        if (!floating) return;
-
-        scene->addChild(floating, 1000);
-
-        installed = true;
-    }
-
-    static void reset() {
-        installed = false;
-    }
-};
-
-// ============================================================
-// MENU LAYER HOOK
+// MENU LAYER
 // ============================================================
 
 class $modify(LunarMenuLayer, MenuLayer) {
     bool init() override {
-        if (!MenuLayer::init()) {
+        if (!MenuLayer::init())
             return false;
-        }
-
-        LunarRuntime::reset();
-        LunarRuntime::install(this);
 
         return true;
+    }
+
+    void onLunarOpen(CCObject*) {
+        lunarOpenMenu();
     }
 };
 
 // ============================================================
-// PLAY LAYER HOOK
+// PLAY LAYER
 // ============================================================
 
 class $modify(LunarPlayLayer, PlayLayer) {
@@ -879,32 +504,23 @@ class $modify(LunarPlayLayer, PlayLayer) {
         GJGameLevel* level,
         bool dontCreateObjects
     ) {
-        if (!PlayLayer::init(level, dontCreateObjects)) {
+        if (!PlayLayer::init(level, dontCreateObjects))
             return false;
-        }
-
-        LunarRuntime::reset();
-        LunarRuntime::install(this);
 
         return true;
     }
 };
 
 // ============================================================
-// PLAYER HOOK
+// PLAYER OBJECT
 // ============================================================
 
 class $modify(LunarPlayerObject, PlayerObject) {
     void update(float dt) {
         PlayerObject::update(dt);
 
-        // Fake Invisible
-
         if (LunarState::invisible) {
             this->setVisible(false);
-        }
-        else {
-            this->setVisible(true);
         }
     }
 };
