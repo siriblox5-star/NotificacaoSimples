@@ -24,26 +24,58 @@ $on_mod(Loaded) {
 class ModMenu : public geode::Popup {
 protected:
     CCLabelBMFont* m_speedLabel = nullptr;
+    std::vector<CCNode*> m_pages[2];
+    ButtonSprite* m_tabs[2] = {nullptr, nullptr};
 
     bool init() {
-        if (!Popup::init(260.f, 180.f)) return false;
+        if (!Popup::init(340.f, 200.f)) return false;
         this->setTitle("Mod Menu");
 
-        addToggle("Noclip", 125.f, &g_noclip);
-        addToggle("Speedhack", 90.f, &g_speedOn);
+        addTab(0, "Jogador", 125.f);
+        addTab(1, "Velocidade", 85.f);
+
+        // aba 0: Jogador
+        addToggle(0, "Noclip", 120.f, &g_noclip);
+
+        // aba 1: Velocidade
+        addToggle(1, "Speedhack", 120.f, &g_speedOn);
 
         m_speedLabel = CCLabelBMFont::create("", "bigFont.fnt");
         m_speedLabel->setScale(0.5f);
-        m_speedLabel->setPosition({130.f, 45.f});
+        m_speedLabel->setPosition({220.f, 70.f});
         m_mainLayer->addChild(m_speedLabel);
+        m_pages[1].push_back(m_speedLabel);
         updateLabel();
 
-        addSpeedButton("-", 70.f, -0.1f);
-        addSpeedButton("+", 190.f, 0.1f);
+        addSpeedButton("-", 170.f, -0.1f);
+        addSpeedButton("+", 270.f, 0.1f);
+
+        showTab(0);
         return true;
     }
 
-    void addToggle(char const* name, float y, bool* value) {
+    void addTab(int index, char const* name, float y) {
+        m_tabs[index] = ButtonSprite::create(name);
+        m_tabs[index]->setScale(0.6f);
+
+        auto button = CCMenuItemExt::createSpriteExtra(
+            m_tabs[index],
+            [this, index](CCMenuItemSpriteExtra*) {
+                showTab(index);
+            }
+        );
+        button->setPosition({60.f, y});
+        m_buttonMenu->addChild(button);
+    }
+
+    void showTab(int index) {
+        for (int i = 0; i < 2; i++) {
+            for (auto node : m_pages[i]) node->setVisible(i == index);
+            m_tabs[i]->setColor(i == index ? ccc3(255, 255, 255) : ccc3(110, 110, 110));
+        }
+    }
+
+    void addToggle(int page, char const* name, float y, bool* value) {
         auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(
             0.8f, [value](CCMenuItemToggler* t) {
                 *value = !t->isToggled();
@@ -51,14 +83,16 @@ protected:
             }
         );
         toggle->toggle(*value);
-        toggle->setPosition({60.f, y});
+        toggle->setPosition({150.f, y});
         m_buttonMenu->addChild(toggle);
+        m_pages[page].push_back(toggle);
 
         auto label = CCLabelBMFont::create(name, "bigFont.fnt");
         label->setScale(0.5f);
         label->setAnchorPoint({0.f, 0.5f});
-        label->setPosition({85.f, y});
+        label->setPosition({175.f, y});
         m_mainLayer->addChild(label);
+        m_pages[page].push_back(label);
     }
 
     void addSpeedButton(char const* text, float x, float step) {
@@ -70,8 +104,9 @@ protected:
                 salvar();
             }
         );
-        button->setPosition({x, 45.f});
+        button->setPosition({x, 70.f});
         m_buttonMenu->addChild(button);
+        m_pages[1].push_back(button);
     }
 
     void updateLabel() {
