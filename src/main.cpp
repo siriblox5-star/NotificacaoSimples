@@ -9,6 +9,18 @@ static bool g_noclip = false;
 static bool g_speedOn = false;
 static float g_speed = 1.0f;
 
+static void salvar() {
+    Mod::get()->setSavedValue("noclip", g_noclip);
+    Mod::get()->setSavedValue("speed-on", g_speedOn);
+    Mod::get()->setSavedValue("speed", g_speed);
+}
+
+$on_mod(Loaded) {
+    g_noclip = Mod::get()->getSavedValue<bool>("noclip", false);
+    g_speedOn = Mod::get()->getSavedValue<bool>("speed-on", false);
+    g_speed = Mod::get()->getSavedValue<float>("speed", 1.0f);
+}
+
 class ModMenu : public geode::Popup {
 protected:
     CCLabelBMFont* m_speedLabel = nullptr;
@@ -35,6 +47,7 @@ protected:
         auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(
             0.8f, [value](CCMenuItemToggler* t) {
                 *value = !t->isToggled();
+                salvar();
             }
         );
         toggle->toggle(*value);
@@ -54,6 +67,7 @@ protected:
             [this, step](CCMenuItemSpriteExtra*) {
                 g_speed = std::clamp(g_speed + step, 0.1f, 3.0f);
                 updateLabel();
+                salvar();
             }
         );
         button->setPosition({x, 45.f});
