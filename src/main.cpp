@@ -1,9 +1,8 @@
+
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
-
-#include <Geode/ui/Slider.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +10,7 @@
 using namespace geode::prelude;
 
 // =====================================================
-// LUNAR STATE / SAVE
+// LUNAR STATE
 // =====================================================
 
 struct LunarState {
@@ -21,47 +20,28 @@ struct LunarState {
     static inline bool autoPlay = false;
 
     static inline float speedValue = 1.0f;
-
     static inline float buttonX = -1.f;
     static inline float buttonY = -1.f;
-
     static inline bool loaded = false;
 
     static void load() {
-        if (loaded)
-            return;
+        if (loaded) return;
 
         auto mod = Mod::get();
 
-        noclip = mod->getSavedValue<bool>(
-            "noclip", false
-        );
-
-        speedEnabled = mod->getSavedValue<bool>(
-            "speed-enabled", false
-        );
-
-        autoPlay = mod->getSavedValue<bool>(
-            "auto-play", false
-        );
+        noclip = mod->getSavedValue<bool>("noclip", false);
+        speedEnabled = mod->getSavedValue<bool>("speed-enabled", false);
+        autoPlay = mod->getSavedValue<bool>("auto-play", false);
 
         speedValue = std::clamp(
-            mod->getSavedValue<float>("speed-value", 1.0f),
-            0.5f,
-            5.0f
+            mod->getSavedValue<float>("speed-value", 1.f),
+            0.5f, 5.f
         );
 
-        buttonX = mod->getSavedValue<float>(
-            "button-x", -1.f
-        );
+        buttonX = mod->getSavedValue<float>("button-x", -1.f);
+        buttonY = mod->getSavedValue<float>("button-y", -1.f);
 
-        buttonY = mod->getSavedValue<float>(
-            "button-y", -1.f
-        );
-
-        // O menu sempre começa fechado.
         menuOpen = false;
-
         loaded = true;
     }
 
@@ -83,7 +63,7 @@ struct LunarState {
 };
 
 // =====================================================
-// DRAGGABLE FLOAT BUTTON
+// FLOAT BUTTON
 // =====================================================
 
 class LunarDragButton :
@@ -96,7 +76,6 @@ protected:
     SEL_MenuHandler m_callback = nullptr;
 
     CCPoint m_offset = CCPointZero;
-
     bool m_dragging = false;
     bool m_moved = false;
 
@@ -121,8 +100,7 @@ public:
         CCObject* target,
         SEL_MenuHandler callback
     ) {
-        if (!CCNode::init())
-            return false;
+        if (!CCNode::init()) return false;
 
         m_target = target;
         m_callback = callback;
@@ -137,13 +115,10 @@ public:
             );
         }
 
-        if (!m_sprite)
-            return false;
+        if (!m_sprite) return false;
 
         m_sprite->setScale(0.8f);
-
         addChild(m_sprite);
-
         setContentSize(m_sprite->getContentSize());
 
         return true;
@@ -163,33 +138,25 @@ public:
             ->removeDelegate(this);
 
         m_dragging = false;
-
         CCNode::onExit();
     }
 
-    bool ccTouchBegan(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
         if (!isVisible() || !m_sprite || !getParent())
             return false;
 
-        auto location = convertToNodeSpace(
-            touch->getLocation()
-        );
+        auto location = convertToNodeSpace(touch->getLocation());
 
         if (!m_sprite->boundingBox().containsPoint(location))
             return false;
 
-        auto parentPosition =
-            getParent()->convertToNodeSpace(
-                touch->getLocation()
-            );
+        auto pos = getParent()->convertToNodeSpace(
+            touch->getLocation()
+        );
 
         m_offset = ccp(
-            parentPosition.x - getPositionX(),
-            parentPosition.y - getPositionY()
+            pos.x - getPositionX(),
+            pos.y - getPositionY()
         );
 
         m_dragging = true;
@@ -198,37 +165,27 @@ public:
         return true;
     }
 
-    void ccTouchMoved(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
         if (!m_dragging || !getParent())
             return;
 
-        auto location =
-            getParent()->convertToNodeSpace(
-                touch->getLocation()
-            );
-
-        float x = location.x - m_offset.x;
-        float y = location.y - m_offset.y;
+        auto pos = getParent()->convertToNodeSpace(
+            touch->getLocation()
+        );
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        float halfW =
-            m_sprite->getContentSize().width * 0.4f;
+        float x = pos.x - m_offset.x;
+        float y = pos.y - m_offset.y;
 
-        float halfH =
-            m_sprite->getContentSize().height * 0.4f;
+        float halfW = m_sprite->getContentSize().width * 0.4f;
+        float halfH = m_sprite->getContentSize().height * 0.4f;
 
         x = std::clamp(x, halfW, win.width - halfW);
         y = std::clamp(y, halfH, win.height - halfH);
 
-        if (
-            std::abs(x - getPositionX()) > 2.f ||
-            std::abs(y - getPositionY()) > 2.f
-        ) {
+        if (std::abs(x - getPositionX()) > 2.f ||
+            std::abs(y - getPositionY()) > 2.f) {
             m_moved = true;
         }
 
@@ -238,13 +195,8 @@ public:
         LunarState::buttonY = y;
     }
 
-    void ccTouchEnded(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-
-        if (!m_dragging)
-            return;
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if (!m_dragging) return;
 
         m_dragging = false;
 
@@ -253,16 +205,11 @@ public:
             return;
         }
 
-        if (m_target && m_callback) {
+        if (m_target && m_callback)
             (m_target->*m_callback)(m_target);
-        }
     }
 
-    void ccTouchCancelled(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-
+    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
         m_dragging = false;
 
         if (m_moved)
@@ -284,18 +231,12 @@ public:
         SEL_MenuHandler toggleAuto,
         SEL_MenuHandler slideSpeed
     ) {
-
         auto root = CCNode::create();
-
-        if (!root)
-            return nullptr;
+        if (!root) return nullptr;
 
         root->setVisible(LunarState::menuOpen);
 
-        // Background
-        auto bg = CCScale9Sprite::create(
-            "GJ_square01.png"
-        );
+        auto bg = CCScale9Sprite::create("GJ_square01.png");
 
         if (bg) {
             bg->setContentSize({300.f, 210.f});
@@ -303,10 +244,8 @@ public:
             root->addChild(bg);
         }
 
-        // Title
         auto title = CCLabelBMFont::create(
-            "LUNAR",
-            "goldFont.fnt"
+            "LUNAR", "goldFont.fnt"
         );
 
         if (title) {
@@ -315,7 +254,6 @@ public:
             root->addChild(title);
         }
 
-        // Separator
         auto line = CCSprite::createWithSpriteFrameName(
             "GJ_line_001.png"
         );
@@ -326,23 +264,16 @@ public:
             root->addChild(line);
         }
 
-        // Menu
         auto items = CCMenu::create();
-
-        if (!items)
-            return root;
+        if (!items) return root;
 
         items->setPosition({0.f, 0.f});
-
         root->addChild(items);
 
-        // =================================================
         // NOCLIP
-        // =================================================
 
         auto noclipLabel = CCLabelBMFont::create(
-            "Noclip",
-            "bigFont.fnt"
+            "Noclip", "bigFont.fnt"
         );
 
         if (noclipLabel) {
@@ -354,9 +285,7 @@ public:
 
         auto noclipToggle =
             CCMenuItemToggler::createWithStandardSprites(
-                parent,
-                toggleNoclip,
-                0.7f
+                parent, toggleNoclip, 0.7f
             );
 
         if (noclipToggle) {
@@ -365,13 +294,10 @@ public:
             items->addChild(noclipToggle);
         }
 
-        // =================================================
         // SPEED
-        // =================================================
 
         auto speedLabel = CCLabelBMFont::create(
-            "Speed",
-            "bigFont.fnt"
+            "Speed", "bigFont.fnt"
         );
 
         if (speedLabel) {
@@ -383,9 +309,7 @@ public:
 
         auto speedToggle =
             CCMenuItemToggler::createWithStandardSprites(
-                parent,
-                toggleSpeed,
-                0.7f
+                parent, toggleSpeed, 0.7f
             );
 
         if (speedToggle) {
@@ -394,13 +318,10 @@ public:
             items->addChild(speedToggle);
         }
 
-        // =================================================
         // AUTO PLAY
-        // =================================================
 
         auto autoLabel = CCLabelBMFont::create(
-            "Auto Play",
-            "bigFont.fnt"
+            "Auto Play", "bigFont.fnt"
         );
 
         if (autoLabel) {
@@ -412,9 +333,7 @@ public:
 
         auto autoToggle =
             CCMenuItemToggler::createWithStandardSprites(
-                parent,
-                toggleAuto,
-                0.7f
+                parent, toggleAuto, 0.7f
             );
 
         if (autoToggle) {
@@ -423,14 +342,10 @@ public:
             items->addChild(autoToggle);
         }
 
-        // =================================================
-        // SPEED SLIDER
-        // =================================================
+        // SLIDER
 
         auto slider = Slider::create(
-            parent,
-            slideSpeed,
-            0.8f
+            parent, slideSpeed, 0.8f
         );
 
         if (slider) {
@@ -446,24 +361,14 @@ public:
             root->addChild(slider);
         }
 
-        // Speed value label
-        auto speedValueLabel = CCLabelBMFont::create(
-            "0.0x",
-            "bigFont.fnt"
+        auto valueLabel = CCLabelBMFont::create(
+            "Speed value", "bigFont.fnt"
         );
 
-        if (speedValueLabel) {
-            speedValueLabel->setString(
-                fmt::format(
-                    "{:.1f}x",
-                    LunarState::speedValue
-                ).c_str()
-            );
-
-            speedValueLabel->setScale(0.45f);
-            speedValueLabel->setPosition({0.f, -92.f});
-
-            root->addChild(speedValueLabel);
+        if (valueLabel) {
+            valueLabel->setScale(0.4f);
+            valueLabel->setPosition({0.f, -94.f});
+            root->addChild(valueLabel);
         }
 
         return root;
@@ -473,20 +378,15 @@ public:
         CCLayer* parent,
         SEL_MenuHandler callback
     ) {
+        if (!parent) return;
 
-        if (!parent)
-            return;
-
-        auto win =
-            CCDirector::sharedDirector()->getWinSize();
+        auto win = CCDirector::sharedDirector()->getWinSize();
 
         auto button = LunarDragButton::create(
-            parent,
-            callback
+            parent, callback
         );
 
-        if (!button)
-            return;
+        if (!button) return;
 
         float x = LunarState::buttonX;
         float y = LunarState::buttonY;
@@ -496,17 +396,13 @@ public:
             y = win.height - 40.f;
         }
 
-        float halfW =
-            button->getContentSize().width * 0.4f;
-
-        float halfH =
-            button->getContentSize().height * 0.4f;
+        float halfW = button->getContentSize().width * 0.4f;
+        float halfH = button->getContentSize().height * 0.4f;
 
         x = std::clamp(x, halfW, win.width - halfW);
         y = std::clamp(y, halfH, win.height - halfH);
 
         button->setPosition({x, y});
-
         parent->addChild(button, 999);
     }
 };
@@ -519,22 +415,16 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
     struct Fields {
         CCNode* menuRoot = nullptr;
-
         bool autoJumpHeld = false;
     };
 
-    bool init(
-        GJGameLevel* level,
-        bool dontCreateObjects
-    ) {
-
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects))
             return false;
 
         LunarState::load();
 
-        auto win =
-            CCDirector::sharedDirector()->getWinSize();
+        auto win = CCDirector::sharedDirector()->getWinSize();
 
         m_fields->menuRoot = LunarUI::createMenuNode(
             this,
@@ -561,61 +451,29 @@ class $modify(LunarPlayLayer, PlayLayer) {
         return true;
     }
 
-    // =================================================
-    // MENU
-    // =================================================
-
     void onToggleMenu(CCObject*) {
+        LunarState::menuOpen = !LunarState::menuOpen;
 
-        LunarState::menuOpen =
-            !LunarState::menuOpen;
-
-        if (m_fields->menuRoot) {
-            m_fields->menuRoot->setVisible(
-                LunarState::menuOpen
-            );
-        }
+        if (m_fields->menuRoot)
+            m_fields->menuRoot->setVisible(LunarState::menuOpen);
     }
-
-    // =================================================
-    // NOCLIP
-    // =================================================
 
     void onToggleNoclip(CCObject*) {
-
-        LunarState::noclip =
-            !LunarState::noclip;
-
+        LunarState::noclip = !LunarState::noclip;
         LunarState::save();
     }
-
-    // =================================================
-    // SPEED
-    // =================================================
 
     void onToggleSpeed(CCObject*) {
-
-        LunarState::speedEnabled =
-            !LunarState::speedEnabled;
-
+        LunarState::speedEnabled = !LunarState::speedEnabled;
         LunarState::save();
     }
 
-    // =================================================
-    // AUTO PLAY
-    // =================================================
-
     void onToggleAuto(CCObject*) {
-
-        LunarState::autoPlay =
-            !LunarState::autoPlay;
+        LunarState::autoPlay = !LunarState::autoPlay;
 
         if (!LunarState::autoPlay) {
-            if (m_player1) {
-                m_player1->releaseButton(
-                    PlayerButton::Jump
-                );
-            }
+            if (m_player1)
+                m_player1->releaseButton(PlayerButton::Jump);
 
             m_fields->autoJumpHeld = false;
         }
@@ -623,174 +481,102 @@ class $modify(LunarPlayLayer, PlayLayer) {
         LunarState::save();
     }
 
-    // =================================================
-    // SLIDER
-    // =================================================
-
     void onSpeedSlide(CCObject* sender) {
-
         auto slider = typeinfo_cast<Slider*>(sender);
-
-        if (!slider)
-            return;
+        if (!slider) return;
 
         float value = std::clamp(
-            slider->getValue(),
-            0.f,
-            1.f
+            slider->getValue(), 0.f, 1.f
         );
 
-        LunarState::speedValue =
-            0.5f + value * 4.5f;
-
+        LunarState::speedValue = 0.5f + value * 4.5f;
         LunarState::save();
     }
 
-    // =================================================
     // AUTO PLAY DETECTION
-    // =================================================
 
     bool shouldJump(PlayerObject* player) {
-
-        if (!player || !m_objects)
+        if (!player || !m_objects || !player->m_isOnGround)
             return false;
 
-        if (!player->m_isOnGround)
-            return false;
-
-        CCRect playerRect =
-            player->getObjectRect();
-
-        float playerRight =
-            playerRect.getMaxX();
+        CCRect playerRect = player->getObjectRect();
+        float playerRight = playerRect.getMaxX();
 
         float speed = static_cast<float>(
-            std::max(
-                player->m_speedMultiplier,
-                0.5
-            )
+            std::max(player->m_speedMultiplier, 0.5)
         );
 
         float reactionDistance =
-            std::clamp(
-                65.f * speed,
-                55.f,
-                180.f
-            );
+            std::clamp(65.f * speed, 55.f, 180.f);
 
-        for (
-            GameObject* obj :
-            geode::cocos::CCArrayExt<GameObject*>(m_objects)
-        ) {
+        for (GameObject* obj :
+            geode::cocos::CCArrayExt<GameObject*>(m_objects)) {
 
             if (!obj || !obj->m_isActivated)
                 continue;
 
-            if (
-                obj->m_objectType !=
-                GameObjectType::Hazard
-            ) {
-                continue;
-            }
-
-            CCRect hazardRect =
-                obj->getObjectRect();
-
-            float distance =
-                hazardRect.getMinX() - playerRight;
-
-            if (distance < -10.f)
+            if (obj->m_objectType != GameObjectType::Hazard)
                 continue;
 
-            if (distance > reactionDistance)
+            CCRect hazardRect = obj->getObjectRect();
+
+            float distance = hazardRect.getMinX() - playerRight;
+
+            if (distance < -10.f || distance > reactionDistance)
                 continue;
 
             bool sameLane =
                 playerRect.getMinY() < hazardRect.getMaxY() &&
                 playerRect.getMaxY() > hazardRect.getMinY();
 
-            if (!sameLane)
-                continue;
-
-            return true;
+            if (sameLane)
+                return true;
         }
 
         return false;
     }
 
-    // =================================================
-    // UPDATE
-    // =================================================
-
     void update(float dt) {
-
         PlayLayer::update(dt);
 
         auto player = m_player1;
 
         if (!LunarState::autoPlay) {
-
-            if (m_fields->autoJumpHeld && player) {
-                player->releaseButton(
-                    PlayerButton::Jump
-                );
-            }
+            if (m_fields->autoJumpHeld && player)
+                player->releaseButton(PlayerButton::Jump);
 
             m_fields->autoJumpHeld = false;
-
             return;
         }
 
         if (!player || player->m_isDead) {
-
-            if (player && m_fields->autoJumpHeld) {
-                player->releaseButton(
-                    PlayerButton::Jump
-                );
-            }
+            if (player && m_fields->autoJumpHeld)
+                player->releaseButton(PlayerButton::Jump);
 
             m_fields->autoJumpHeld = false;
-
             return;
         }
 
         bool danger = shouldJump(player);
 
-        if (
-            danger &&
-            !m_fields->autoJumpHeld &&
-            player->m_isOnGround
-        ) {
+        if (danger && !m_fields->autoJumpHeld &&
+            player->m_isOnGround) {
 
-            player->pushButton(
-                PlayerButton::Jump
-            );
-
+            player->pushButton(PlayerButton::Jump);
             m_fields->autoJumpHeld = true;
         }
 
-        if (
-            m_fields->autoJumpHeld &&
-            (!danger || !player->m_isOnGround)
-        ) {
+        if (m_fields->autoJumpHeld &&
+            (!danger || !player->m_isOnGround)) {
 
-            player->releaseButton(
-                PlayerButton::Jump
-            );
-
+            player->releaseButton(PlayerButton::Jump);
             m_fields->autoJumpHeld = false;
         }
     }
 
-    // =================================================
-    // NOCLIP CORE
-    // =================================================
+    // NOCLIP
 
-    void destroyPlayer(
-        PlayerObject* player,
-        GameObject* object
-    ) {
-
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
         if (LunarState::noclip)
             return;
 
@@ -806,31 +592,22 @@ class $modify(LunarPlayer, PlayerObject) {
 
     struct Fields {
         float originalSpeed = 1.f;
-
         bool speedCaptured = false;
     };
 
     void update(float dt) {
-
         PlayerObject::update(dt);
 
         if (LunarState::speedEnabled && !m_isDead) {
-
             if (!m_fields->speedCaptured) {
-                m_fields->originalSpeed =
-                    m_speedMultiplier;
-
+                m_fields->originalSpeed = m_speedMultiplier;
                 m_fields->speedCaptured = true;
             }
 
-            m_speedMultiplier =
-                LunarState::speedValue;
+            m_speedMultiplier = LunarState::speedValue;
         }
         else if (m_fields->speedCaptured) {
-
-            m_speedMultiplier =
-                m_fields->originalSpeed;
-
+            m_speedMultiplier = m_fields->originalSpeed;
             m_fields->speedCaptured = false;
         }
     }
@@ -847,14 +624,12 @@ class $modify(LunarMenuLayer, MenuLayer) {
     };
 
     bool init() {
-
         if (!MenuLayer::init())
             return false;
 
         LunarState::load();
 
-        auto win =
-            CCDirector::sharedDirector()->getWinSize();
+        auto win = CCDirector::sharedDirector()->getWinSize();
 
         m_fields->menuRoot = LunarUI::createMenuNode(
             this,
@@ -881,78 +656,37 @@ class $modify(LunarMenuLayer, MenuLayer) {
         return true;
     }
 
-    // =================================================
-    // MENU
-    // =================================================
-
     void onToggleMenu(CCObject*) {
+        LunarState::menuOpen = !LunarState::menuOpen;
 
-        LunarState::menuOpen =
-            !LunarState::menuOpen;
-
-        if (m_fields->menuRoot) {
-            m_fields->menuRoot->setVisible(
-                LunarState::menuOpen
-            );
-        }
+        if (m_fields->menuRoot)
+            m_fields->menuRoot->setVisible(LunarState::menuOpen);
     }
-
-    // =================================================
-    // NOCLIP
-    // =================================================
 
     void onToggleNoclip(CCObject*) {
-
-        LunarState::noclip =
-            !LunarState::noclip;
-
+        LunarState::noclip = !LunarState::noclip;
         LunarState::save();
     }
-
-    // =================================================
-    // SPEED
-    // =================================================
 
     void onToggleSpeed(CCObject*) {
-
-        LunarState::speedEnabled =
-            !LunarState::speedEnabled;
-
+        LunarState::speedEnabled = !LunarState::speedEnabled;
         LunarState::save();
     }
-
-    // =================================================
-    // AUTO PLAY
-    // =================================================
 
     void onToggleAuto(CCObject*) {
-
-        LunarState::autoPlay =
-            !LunarState::autoPlay;
-
+        LunarState::autoPlay = !LunarState::autoPlay;
         LunarState::save();
     }
 
-    // =================================================
-    // SLIDER
-    // =================================================
-
     void onSpeedSlide(CCObject* sender) {
-
         auto slider = typeinfo_cast<Slider*>(sender);
-
-        if (!slider)
-            return;
+        if (!slider) return;
 
         float value = std::clamp(
-            slider->getValue(),
-            0.f,
-            1.f
+            slider->getValue(), 0.f, 1.f
         );
 
-        LunarState::speedValue =
-            0.5f + value * 4.5f;
-
+        LunarState::speedValue = 0.5f + value * 4.5f;
         LunarState::save();
     }
 };
