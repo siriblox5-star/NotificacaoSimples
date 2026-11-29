@@ -5,6 +5,7 @@
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <Geode/ui/SimpleTextArea.hpp>
 #include <algorithm>
 
 using namespace geode::prelude;
@@ -20,34 +21,36 @@ class LunarPopup : public Popup {
 protected:
     CCLabelBMFont* m_speedLabel = nullptr;
 
-    bool setupMenu() {
-        if (!Popup::init(320.f, 225.f)) return false;
+    bool init() {
+        if (!Popup::init(330.f, 235.f)) return false;
+
         this->setTitle("Lunar Menu");
 
-        // Parágrafo descritivo
-        auto paragraph = CCLabelBMFont::create(
-            "Configure as opcoes abaixo para testar\nfases e treinar sua gameplay.",
-            "chatFont.fnt"
+        // Parágrafo dentro do menu (SimpleTextArea do Geode)
+        auto paragraph = SimpleTextArea::create(
+            "Configure as opcoes abaixo para testar fases e treinar sua gameplay.",
+            "chatFont.fnt",
+            0.85f,
+            280.f
         );
-        paragraph->setScale(0.75f);
-        paragraph->setAlignment(kCCTextAlignmentCenter);
-        paragraph->setPosition({ 160.f, 168.f });
-        m_mainLayer->addChild(paragraph);
+        paragraph->setAlignment(CCTextAlignment::kCCTextAlignmentCenter);
+        paragraph->setPosition({ 165.f, 175.f });
+        m_mainLayer->addChild(paragraph, 10);
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
-        m_mainLayer->addChild(menu);
+        m_mainLayer->addChild(menu, 10);
 
         // Noclip
         this->addText("Noclip", { 95.f, 125.f });
         auto toggle = CCMenuItemToggler::createWithStandardSprites(
             this, menu_selector(LunarPopup::onNoclip), 0.8f);
-        toggle->setPosition({ 225.f, 125.f });
+        toggle->setPosition({ 235.f, 125.f });
         toggle->toggle(g_noclip);
         menu->addChild(toggle);
 
         // Velocidade
-        this->addText("Velocidade", { 160.f, 85.f });
+        this->addText("Velocidade", { 165.f, 85.f });
 
         auto minus = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("-"), this, menu_selector(LunarPopup::onMinus));
@@ -56,13 +59,13 @@ protected:
 
         auto plus = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("+"), this, menu_selector(LunarPopup::onPlus));
-        plus->setPosition({ 235.f, 45.f });
+        plus->setPosition({ 245.f, 45.f });
         menu->addChild(plus);
 
         m_speedLabel = CCLabelBMFont::create("", "bigFont.fnt");
         m_speedLabel->setScale(0.6f);
-        m_speedLabel->setPosition({ 160.f, 45.f });
-        m_mainLayer->addChild(m_speedLabel);
+        m_speedLabel->setPosition({ 165.f, 45.f });
+        m_mainLayer->addChild(m_speedLabel, 10);
         this->updateSpeed();
 
         return true;
@@ -79,7 +82,7 @@ protected:
         auto label = CCLabelBMFont::create(text, "bigFont.fnt");
         label->setScale(0.5f);
         label->setPosition(pos);
-        m_mainLayer->addChild(label);
+        m_mainLayer->addChild(label, 10);
     }
 
     void updateSpeed() {
@@ -104,7 +107,7 @@ protected:
 public:
     static LunarPopup* create() {
         auto popup = new LunarPopup();
-        if (popup->setupMenu()) {
+        if (popup->init()) {
             popup->autorelease();
             return popup;
         }
