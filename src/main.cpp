@@ -1,3 +1,4 @@
+
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -16,7 +17,6 @@ using namespace geode::prelude;
 struct LunarState {
     static inline bool loaded = false;
 
-    static inline bool menuOpen = true;
     static inline int currentTab = 0;
 
     static inline bool noclip = false;
@@ -29,8 +29,6 @@ struct LunarState {
 
     static inline float speedValue = 1.5f;
     static inline float jumpValue = 1.5f;
-
-    static inline float autoClickTimer = 0.f;
 
     static void load() {
         if (loaded) return;
@@ -80,15 +78,11 @@ protected:
     CCMenu* m_contentMenu = nullptr;
     CCMenu* m_tabMenu = nullptr;
 
-    CCLabelBMFont* m_title = nullptr;
-
     bool init() {
         if (!CCLayer::init())
             return false;
 
         LunarState::load();
-
-        this->setTouchEnabled(true);
 
         m_panel = CCLayerColor::create(
             ccc4(18, 18, 30, 235),
@@ -103,35 +97,39 @@ protected:
         m_panel->setPosition(ccp(0.f, 0.f));
         this->addChild(m_panel);
 
-        m_title = CCLabelBMFont::create(
+        auto title = CCLabelBMFont::create(
             "LUNAR MENU",
             "bigFont.fnt"
         );
 
-        if (m_title) {
-            m_title->setScale(0.65f);
-            m_title->setPosition(ccp(160.f, 200.f));
-            m_panel->addChild(m_title);
+        if (title) {
+            title->setScale(0.65f);
+            title->setPosition(ccp(160.f, 200.f));
+            m_panel->addChild(title);
         }
 
-        this->buildTabs();
-        this->refreshContent();
+        buildTabs();
+        refreshContent();
 
         auto closeLabel = CCLabelBMFont::create(
             "X",
             "bigFont.fnt"
         );
 
-        auto closeButton = CCMenuItemLabel::create(
-            closeLabel,
-            this,
-            menu_selector(LunarUI::onClose)
-        );
+        if (closeLabel) {
+            auto closeButton = CCMenuItemLabel::create(
+                closeLabel,
+                this,
+                menu_selector(LunarUI::onClose)
+            );
 
-        auto closeMenu = CCMenu::create();
-        closeMenu->addChild(closeButton);
-        closeMenu->setPosition(ccp(300.f, 202.f));
-        m_panel->addChild(closeMenu);
+            auto closeMenu = CCMenu::create();
+
+            closeMenu->addChild(closeButton);
+            closeMenu->setPosition(ccp(300.f, 202.f));
+
+            m_panel->addChild(closeMenu);
+        }
 
         return true;
     }
@@ -167,6 +165,9 @@ protected:
                 this,
                 menu_selector(LunarUI::onTab)
             );
+
+            if (!item)
+                continue;
 
             item->setTag(i);
             item->setPosition(
@@ -441,20 +442,32 @@ class $modify(LunarPlayLayer, PlayLayer) {
         if (stats) {
             stats->setScale(0.35f);
             stats->setAnchorPoint(ccp(0.f, 1.f));
-            stats->setPosition(ccp(10.f, CCDirector::sharedDirector()
-                ->getWinSize().height - 10.f));
+
+            stats->setPosition(
+                ccp(
+                    10.f,
+                    CCDirector::sharedDirector()
+                        ->getWinSize().height - 10.f
+                )
+            );
 
             this->addChild(stats, 1000);
             m_fields->statsLabel = stats;
         }
 
-        if (m_fields->statsLabel)
-            m_fields->statsLabel->setVisible(LunarState::showStats);
+        if (m_fields->statsLabel) {
+            m_fields->statsLabel->setVisible(
+                LunarState::showStats
+            );
+        }
 
         return true;
     }
 
-    void destroyPlayer(PlayerObject* player, GameObject* object) {
+    void destroyPlayer(
+        PlayerObject* player,
+        GameObject* object
+    ) {
         if (LunarState::noclip)
             return;
 
@@ -464,12 +477,12 @@ class $modify(LunarPlayLayer, PlayLayer) {
     void update(float dt) {
         PlayLayer::update(dt);
 
+        // FPS
         m_fields->fpsTimer += dt;
         m_fields->frameCount++;
 
         if (m_fields->fpsTimer >= 1.f) {
             m_fields->fps = m_fields->frameCount;
-
             m_fields->frameCount = 0;
             m_fields->fpsTimer = 0.f;
         }
@@ -485,10 +498,13 @@ class $modify(LunarPlayLayer, PlayLayer) {
                     m_fields->fps
                 );
 
-                m_fields->statsLabel->setString(text.c_str());
+                m_fields->statsLabel->setString(
+                    text.c_str()
+                );
             }
         }
 
+        // AUTO CLICK
         if (LunarState::autoClick) {
             m_fields->autoClickTimer += dt;
 
@@ -496,8 +512,13 @@ class $modify(LunarPlayLayer, PlayLayer) {
                 m_fields->autoClickTimer = 0.f;
 
                 if (m_player1) {
-                    m_player1->pushButton(1, true);
-                    m_player1->releaseButton(1, true);
+                    m_player1->pushButton(
+                        PlayerButton::Jump
+                    );
+
+                    m_player1->releaseButton(
+                        PlayerButton::Jump
+                    );
                 }
             }
         }
@@ -531,7 +552,8 @@ class $modify(LunarPlayer, PlayerObject) {
             }
 
             m_speedMultiplier =
-                m_fields->originalSpeed * LunarState::speedValue;
+                m_fields->originalSpeed *
+                LunarState::speedValue;
         }
         else if (m_fields->speedCaptured) {
             m_speedMultiplier = m_fields->originalSpeed;
@@ -553,25 +575,28 @@ class $modify(LunarPlayer, PlayerObject) {
         }
     }
 
-    void pushButton(int button, bool player1) {
-        PlayerObject::pushButton(button, player1);
+    bool pushButton(PlayerButton button) {
+        bool result = PlayerObject::pushButton(button);
 
-        // BUTTON 1 = JUMP
-        if (button != 1)
-            return;
+        if (button != PlayerButton::Jump)
+            return result;
 
         // INFINITE JUMP
         if (LunarState::infiniteJump) {
-            m_yVelocity = std::max(
+            m_yVelocity = std::max<double>(
                 m_yVelocity,
-                10.f
+                10.0
             );
         }
 
         // JUMP POWER
         if (LunarState::jumpPower) {
-            m_yVelocity *= LunarState::jumpValue;
+            m_yVelocity *= static_cast<double>(
+                LunarState::jumpValue
+            );
         }
+
+        return result;
     }
 };
 
