@@ -1,29 +1,31 @@
-// language: C++, file: menu_funcional.cpp, target: Geode SDK 1.9.1 / GD 2.2091 Android
-// *layout ajustado e clicável. abas trocam conteúdo, toggles alternam estado visual.*
+// language: C++, file: main.cpp, target: Geode SDK 1.9.1 / GD 2.2091 Android
+// *layout ajustado, clicável. membros agora dentro do struct Fields conforme regra do Geode.*
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 
 using namespace geode::prelude;
 
 class $modify(ModMenuLayer, MenuLayer) {
-    // estado dos toggles
-    bool m_noclip      = true;
-    bool m_auto_jump   = false;
-    bool m_jump_hack   = false;
-    bool m_speed_hack  = false;
-    bool m_god_mode    = false;
-    bool m_hitbox_mult = false;
-    int  m_current_tab = 0;
+    // O Geode exige que variáveis customizadas fiquem em struct Fields
+    struct Fields {
+        bool m_noclip      = true;
+        bool m_auto_jump   = false;
+        bool m_jump_hack   = false;
+        bool m_speed_hack  = false;
+        bool m_god_mode    = false;
+        bool m_hitbox_mult = false;
+        int  m_current_tab = 0;
 
-    CCNode* m_content_node = nullptr;
-    CCMenu* m_tab_menu     = nullptr;
+        CCNode* m_content_node = nullptr;
+        CCMenu* m_tab_menu     = nullptr;
+    };
 
     bool init() {
         if (!MenuLayer::init()) return false;
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        // Painel reduzido (360x300) para caber em telas mobile sem estourar
+        // Painel reduzido
         auto bg = CCScale9Sprite::create("GJ_square01.png");
         bg->setContentSize({ 340.f, 280.f });
         bg->setPosition({ win.width / 2, win.height / 2 });
@@ -45,15 +47,15 @@ class $modify(ModMenuLayer, MenuLayer) {
         closeMenu->setPosition({ 0, 0 });
         this->addChild(closeMenu, 102);
 
-        // Container do conteúdo (para trocar as abas)
-        m_content_node = CCNode::create();
-        m_content_node->setPosition({ win.width / 2, win.height / 2 });
-        this->addChild(m_content_node, 101);
+        // Container do conteúdo
+        m_fields->m_content_node = CCNode::create();
+        m_fields->m_content_node->setPosition({ win.width / 2, win.height / 2 });
+        this->addChild(m_fields->m_content_node, 101);
 
         // Menu de abas
-        m_tab_menu = CCMenu::create();
-        m_tab_menu->setPosition({ 0, 0 });
-        this->addChild(m_tab_menu, 102);
+        m_fields->m_tab_menu = CCMenu::create();
+        m_fields->m_tab_menu->setPosition({ 0, 0 });
+        this->addChild(m_fields->m_tab_menu, 102);
 
         const char* tabs[] = { "Player", "Level", "Misc" };
         float tab_w = 95.f;
@@ -64,7 +66,7 @@ class $modify(ModMenuLayer, MenuLayer) {
             auto tabBtn = CCMenuItemSpriteExtra::create(btnSprite, this, menu_selector(ModMenuLayer::onTab));
             tabBtn->setTag(i);
             tabBtn->setPosition({ start_x + tab_w * i, win.height / 2 + 85.f });
-            m_tab_menu->addChild(tabBtn);
+            m_fields->m_tab_menu->addChild(tabBtn);
         }
 
         auto line = CCSprite::createWithSpriteFrameName("GJ_line_001.png");
@@ -84,21 +86,20 @@ class $modify(ModMenuLayer, MenuLayer) {
     }
 
     void onTab(CCObject* sender) {
-        m_current_tab = static_cast<CCNode*>(sender)->getTag();
+        m_fields->m_current_tab = static_cast<CCNode*>(sender)->getTag();
         this->updateTabVisuals();
         this->refreshContent();
     }
 
     void updateTabVisuals() {
-        if (!m_tab_menu) return;
-        auto children = m_tab_menu->getChildren();
+        if (!m_fields->m_tab_menu) return;
+        auto children = m_fields->m_tab_menu->getChildren();
         if (!children) return;
         
-        for (int i = 0; i < children->count(); i++) {
+        for (unsigned int i = 0; i < children->count(); i++) {
             auto btn = static_cast<CCMenuItemSpriteExtra*>(children->objectAtIndex(i));
             auto spr = static_cast<ButtonSprite*>(btn->getNormalImage());
-            // Aba ativa = brilho normal, inativas = escurecidas
-            if (i == m_current_tab) {
+            if ((int)i == m_fields->m_current_tab) {
                 spr->setColor({ 255, 255, 255 });
             } else {
                 spr->setColor({ 120, 120, 120 });
@@ -107,23 +108,23 @@ class $modify(ModMenuLayer, MenuLayer) {
     }
 
     void refreshContent() {
-        if (!m_content_node) return;
-        m_content_node->removeAllChildren();
+        if (!m_fields->m_content_node) return;
+        m_fields->m_content_node->removeAllChildren();
 
-        if (m_current_tab == 0) { // Player
+        if (m_fields->m_current_tab == 0) { // Player
             this->drawSectionHeader("MOVEMENT", 45.f);
-            this->drawToggleItem("Noclip",     20.f, &m_noclip);
-            this->drawToggleItem("Auto Jump",  -5.f, &m_auto_jump);
-            this->drawToggleItem("Jump Hack", -30.f, &m_jump_hack);
-            this->drawToggleItem("Speed Hack",-55.f, &m_speed_hack);
+            this->drawToggleItem("Noclip",     20.f, &m_fields->m_noclip);
+            this->drawToggleItem("Auto Jump",  -5.f, &m_fields->m_auto_jump);
+            this->drawToggleItem("Jump Hack", -30.f, &m_fields->m_jump_hack);
+            this->drawToggleItem("Speed Hack",-55.f, &m_fields->m_speed_hack);
             
             this->drawSectionHeader("GAMEPLAY", -85.f);
-            this->drawToggleItem("God Mode",           -110.f, &m_god_mode);
-            this->drawToggleItem("Hitbox Multiplier",  -135.f, &m_hitbox_mult);
+            this->drawToggleItem("God Mode",           -110.f, &m_fields->m_god_mode);
+            this->drawToggleItem("Hitbox Multiplier",  -135.f, &m_fields->m_hitbox_mult);
         } 
-        else if (m_current_tab == 1) { // Level
+        else if (m_fields->m_current_tab == 1) { // Level
             this->drawSectionHeader("START POS", 45.f);
-            this->drawToggleItem("Auto Place", 20.f, nullptr); // visual only por enquanto
+            this->drawToggleItem("Auto Place", 20.f, nullptr); 
             this->drawToggleItem("Set Start Pos", -5.f, nullptr);
         } 
         else { // Misc
@@ -138,7 +139,7 @@ class $modify(ModMenuLayer, MenuLayer) {
         lbl->setScale(0.55f);
         lbl->setAnchorPoint({ 0.f, 0.5f });
         lbl->setPosition({ -150.f, y });
-        m_content_node->addChild(lbl);
+        m_fields->m_content_node->addChild(lbl);
     }
 
     void drawToggleItem(const char* text, float y, bool* state) {
@@ -146,7 +147,7 @@ class $modify(ModMenuLayer, MenuLayer) {
         lbl->setScale(0.5f);
         lbl->setAnchorPoint({ 0.f, 0.5f });
         lbl->setPosition({ -150.f, y });
-        m_content_node->addChild(lbl);
+        m_fields->m_content_node->addChild(lbl);
 
         if (state) {
             auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
@@ -160,13 +161,12 @@ class $modify(ModMenuLayer, MenuLayer) {
             
             auto menu = CCMenu::create();
             menu->addChild(toggle);
-            m_content_node->addChild(menu);
+            m_fields->m_content_node->addChild(menu);
         } else {
-            // Mock visual apenas
             auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
             offSpr->setPosition({ 135.f, y });
             offSpr->setScale(0.85f);
-            m_content_node->addChild(offSpr);
+            m_fields->m_content_node->addChild(offSpr);
         }
     }
 
