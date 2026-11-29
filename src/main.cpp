@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <functional>
+#include <cstdio>
 
 using namespace geode::prelude;
 
@@ -23,7 +25,204 @@ struct LunarState {
 
     static inline float speed = 1.0f;
     static inline float jumpPower = 1.0f;
-    static inline int cps = 10;
+    static inline float cps = 10.0f;
+};
+
+// ============================================================
+// CUSTOM SLIDER
+// ============================================================
+
+class LunarSlider : public CCLayer {
+protected:
+    CCLayerColor* m_track = nullptr;
+    CCLayerColor* m_fill = nullptr;
+    CCLayerColor* m_thumb = nullptr;
+
+    float m_min = 0.f;
+    float m_max = 1.f;
+    float m_value = 0.f;
+    float m_width = 120.f;
+
+    bool m_dragging = false;
+
+    std::function<void(float)> m_callback;
+
+    void updateSlider(float x) {
+        x = std::clamp(x, 0.f, m_width);
+
+        float percent = x / m_width;
+
+        m_value = m_min + percent * (m_max - m_min);
+
+        m_fill->setContentSize({
+            x,
+            5.f
+        });
+
+        m_thumb->setPosition({
+            x,
+            12.f
+        });
+
+        if (m_callback)
+            m_callback(m_value);
+    }
+
+public:
+    static LunarSlider* create(
+        float min,
+        float max,
+        float value,
+        float width,
+        std::function<void(float)> callback
+    ) {
+        auto ret = new LunarSlider();
+
+        if (ret && ret->init(min, max, value, width, callback)) {
+            ret->autorelease();
+            return ret;
+        }
+
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+
+    bool init(
+        float min,
+        float max,
+        float value,
+        float width,
+        std::function<void(float)> callback
+    ) {
+        if (!CCLayer::init())
+            return false;
+
+        m_min = min;
+        m_max = max;
+        m_width = width;
+        m_callback = callback;
+
+        setContentSize({
+            width + 16.f,
+            26.f
+        });
+
+        m_track = CCLayerColor::create(
+            ccc4(45, 45, 45, 255),
+            width,
+            5.f
+        );
+
+        m_track->setPosition({0.f, 9.f});
+        addChild(m_track);
+
+        m_fill = CCLayerColor::create(
+            ccc4(100, 255, 40, 255),
+            width,
+            5.f
+        );
+
+        m_fill->setPosition({0.f, 9.f});
+        addChild(m_fill);
+
+        m_thumb = CCLayerColor::create(
+            ccc4(255, 220, 60, 255),
+            12.f,
+            20.f
+        );
+
+        m_thumb->setAnchorPoint({0.5f, 0.5f});
+        addChild(m_thumb, 2);
+
+        setValue(value);
+
+        return true;
+    }
+
+    void setValue(float value) {
+        m_value = std::clamp(value, m_min, m_max);
+
+        float percent =
+            (m_value - m_min) / (m_max - m_min);
+
+        updateSlider(percent * m_width);
+    }
+
+    float getValue() const {
+        return m_value;
+    }
+
+    bool ccTouchBegan(
+        CCTouch* touch,
+        CCEvent*
+    ) override {
+        auto pos = convertToNodeSpace(
+            touch->getLocation()
+        );
+
+        if (
+            pos.x < -8.f ||
+            pos.x > m_width + 8.f ||
+            pos.y < -5.f ||
+            pos.y > 31.f
+        ) {
+            return false;
+        }
+
+        m_dragging = true;
+
+        updateSlider(pos.x);
+
+        return true;
+    }
+
+    void ccTouchMoved(
+        CCTouch* touch,
+        CCEvent*
+    ) override {
+        if (!m_dragging)
+            return;
+
+        auto pos = convertToNodeSpace(
+            touch->getLocation()
+        );
+
+        updateSlider(pos.x);
+    }
+
+    void ccTouchEnded(
+        CCTouch*,
+        CCEvent*
+    ) override {
+        m_dragging = false;
+    }
+
+    void ccTouchCancelled(
+        CCTouch*,
+        CCEvent*
+    ) override {
+        m_dragging = false;
+    }
+
+    void onEnter() override {
+        CCLayer::onEnter();
+
+        CCDirector::sharedDirector()
+            ->getTouchDispatcher()
+            ->addTargetedDelegate(
+                this,
+                -100,
+                true
+            );
+    }
+
+    void onExit() override {
+        CCDirector::sharedDirector()
+            ->getTouchDispatcher()
+            ->removeDelegate(this);
+
+        CCLayer::onExit();
+    }
 };
 
 // ============================================================
@@ -38,7 +237,7 @@ protected:
         if (!Popup::init(width, height))
             return false;
 
-        this->setTitle("Lunar Menu");
+        setTitle("Lunar Menu");
 
         buildTabs();
         showTab(0);
@@ -101,6 +300,70 @@ protected:
         parent->addChild(menu);
     }
 
+    void addSlider(
+        CCNode* parent,
+        const char* title,
+        float value,
+        float min,
+        float max,
+        float x,
+        float y,
+        std::function<void(float)> callback
+    ) {
+        addLabel(
+            parent,
+            title,
+            x - 55.f,
+            y + 19.f,
+            0.36f
+        );
+
+        auto valueLabel = CCLabelBMFont::create(
+            "",
+            "bigFont.fnt"
+        );
+
+        if (!valueLabel)
+            return;
+
+        valueLabel->setScale(0.38f);
+        valueLabel->setAnchorPoint({1.f, 0.5f});
+        valueLabel->setPosition({
+            x + 112.f,
+            y + 19.f
+        });
+
+        parent->addChild(valueLabel);
+
+        auto slider = LunarSlider::create(
+            min,
+            max,
+            value,
+            105.f,
+            [valueLabel, callback](float newValue) {
+                char buffer[32];
+
+                std::snprintf(
+                    buffer,
+                    sizeof(buffer),
+                    "%.2f",
+                    newValue
+                );
+
+                valueLabel->setString(buffer);
+
+                if (callback)
+                    callback(newValue);
+            }
+        );
+
+        if (!slider)
+            return;
+
+        slider->setPosition({x, y});
+        parent->addChild(slider);
+    }
+
     void buildTabs() {
         addButton(
             m_mainLayer,
@@ -156,14 +419,14 @@ protected:
     }
 
     // ========================================================
-    // PLAYER TAB
+    // PLAYER
     // ========================================================
 
     void buildPlayer() {
         addLabel(
             m_content,
             "PLAYER",
-            135.f,
+            165.f,
             170.f,
             0.55f
         );
@@ -171,7 +434,7 @@ protected:
         addButton(
             m_content,
             LunarState::noclip ? "Noclip: ON" : "Noclip: OFF",
-            220.f,
+            250.f,
             140.f,
             menu_selector(LunarPopup::onNoclip)
         );
@@ -179,32 +442,22 @@ protected:
         addButton(
             m_content,
             LunarState::speedEnabled ? "Speed: ON" : "Speed: OFF",
-            220.f,
+            250.f,
             105.f,
             menu_selector(LunarPopup::onSpeed)
         );
 
-        addLabel(
+        addSlider(
             m_content,
-            ("Speed: " + std::to_string(LunarState::speed)).c_str(),
-            135.f,
-            78.f
-        );
-
-        addButton(
-            m_content,
-            "-",
-            285.f,
-            78.f,
-            menu_selector(LunarPopup::onSpeedMinus)
-        );
-
-        addButton(
-            m_content,
-            "+",
-            330.f,
-            78.f,
-            menu_selector(LunarPopup::onSpeedPlus)
+            "SPEED",
+            LunarState::speed,
+            0.5f,
+            3.0f,
+            235.f,
+            76.f,
+            [](float value) {
+                LunarState::speed = value;
+            }
         );
 
         addButton(
@@ -212,44 +465,34 @@ protected:
             LunarState::jumpEnabled
                 ? "Jump Power: ON"
                 : "Jump Power: OFF",
-            220.f,
-            43.f,
+            250.f,
+            39.f,
             menu_selector(LunarPopup::onJump)
         );
 
-        addLabel(
+        addSlider(
             m_content,
-            ("Power: " + std::to_string(LunarState::jumpPower)).c_str(),
-            135.f,
-            15.f
-        );
-
-        addButton(
-            m_content,
-            "-",
-            285.f,
-            15.f,
-            menu_selector(LunarPopup::onJumpMinus)
-        );
-
-        addButton(
-            m_content,
-            "+",
-            330.f,
-            15.f,
-            menu_selector(LunarPopup::onJumpPlus)
+            "JUMP POWER",
+            LunarState::jumpPower,
+            0.5f,
+            3.0f,
+            235.f,
+            9.f,
+            [](float value) {
+                LunarState::jumpPower = value;
+            }
         );
     }
 
     // ========================================================
-    // VISUAL TAB
+    // VISUAL
     // ========================================================
 
     void buildVisual() {
         addLabel(
             m_content,
             "VISUAL",
-            135.f,
+            165.f,
             170.f,
             0.55f
         );
@@ -259,21 +502,21 @@ protected:
             LunarState::invisible
                 ? "Invisible: ON"
                 : "Invisible: OFF",
-            220.f,
-            130.f,
+            250.f,
+            125.f,
             menu_selector(LunarPopup::onInvisible)
         );
     }
 
     // ========================================================
-    // MISC TAB
+    // MISC
     // ========================================================
 
     void buildMisc() {
         addLabel(
             m_content,
             "MISC",
-            135.f,
+            165.f,
             170.f,
             0.55f
         );
@@ -283,32 +526,22 @@ protected:
             LunarState::autoClick
                 ? "AutoClick: ON"
                 : "AutoClick: OFF",
-            220.f,
+            250.f,
             125.f,
             menu_selector(LunarPopup::onAutoClick)
         );
 
-        addLabel(
+        addSlider(
             m_content,
-            ("CPS: " + std::to_string(LunarState::cps)).c_str(),
-            135.f,
-            80.f
-        );
-
-        addButton(
-            m_content,
-            "-",
-            285.f,
-            80.f,
-            menu_selector(LunarPopup::onCPSMinus)
-        );
-
-        addButton(
-            m_content,
-            "+",
-            330.f,
-            80.f,
-            menu_selector(LunarPopup::onCPSPlus)
+            "CPS",
+            LunarState::cps,
+            1.f,
+            30.f,
+            235.f,
+            65.f,
+            [](float value) {
+                LunarState::cps = value;
+            }
         );
     }
 
@@ -344,45 +577,9 @@ protected:
         showTab(0);
     }
 
-    void onSpeedMinus(CCObject*) {
-        LunarState::speed = std::max(
-            0.5f,
-            LunarState::speed - 0.1f
-        );
-
-        showTab(0);
-    }
-
-    void onSpeedPlus(CCObject*) {
-        LunarState::speed = std::min(
-            3.0f,
-            LunarState::speed + 0.1f
-        );
-
-        showTab(0);
-    }
-
     void onJump(CCObject*) {
         LunarState::jumpEnabled =
             !LunarState::jumpEnabled;
-
-        showTab(0);
-    }
-
-    void onJumpMinus(CCObject*) {
-        LunarState::jumpPower = std::max(
-            0.5f,
-            LunarState::jumpPower - 0.1f
-        );
-
-        showTab(0);
-    }
-
-    void onJumpPlus(CCObject*) {
-        LunarState::jumpPower = std::min(
-            3.0f,
-            LunarState::jumpPower + 0.1f
-        );
 
         showTab(0);
     }
@@ -405,24 +602,6 @@ protected:
     void onAutoClick(CCObject*) {
         LunarState::autoClick =
             !LunarState::autoClick;
-
-        showTab(2);
-    }
-
-    void onCPSMinus(CCObject*) {
-        LunarState::cps = std::max(
-            1,
-            LunarState::cps - 1
-        );
-
-        showTab(2);
-    }
-
-    void onCPSPlus(CCObject*) {
-        LunarState::cps = std::min(
-            30,
-            LunarState::cps + 1
-        );
 
         showTab(2);
     }
@@ -471,7 +650,6 @@ public:
         if (!CCLayer::init())
             return false;
 
-        // Geometry Dash image
         auto sprite = CCSprite::createWithSpriteFrameName(
             "GJ_plusBtn_001.png"
         );
@@ -488,7 +666,11 @@ public:
         sprite->setScale(0.8f);
 
         m_button = sprite;
-        m_button->setPosition({55.f, 140.f});
+
+        m_button->setPosition({
+            55.f,
+            140.f
+        });
 
         addChild(m_button);
 
@@ -499,22 +681,14 @@ public:
         CCTouch* touch,
         CCEvent*
     ) override {
-        auto location = m_button->convertToNodeSpace(
+        auto location = convertToNodeSpace(
             touch->getLocation()
         );
 
-        auto size = m_button->getContentSize();
-
-        if (
-            location.x < 0.f ||
-            location.y < 0.f ||
-            location.x > size.width ||
-            location.y > size.height
-        ) {
+        if (!m_button->boundingBox().containsPoint(location))
             return false;
-        }
 
-        m_startTouch = touch->getLocation();
+        m_startTouch = location;
         m_startPosition = m_button->getPosition();
 
         m_dragging = false;
@@ -526,7 +700,9 @@ public:
         CCTouch* touch,
         CCEvent*
     ) override {
-        auto current = touch->getLocation();
+        auto current = convertToNodeSpace(
+            touch->getLocation()
+        );
 
         float dx = current.x - m_startTouch.x;
         float dy = current.y - m_startTouch.y;
@@ -577,6 +753,13 @@ public:
 
         if (popup)
             popup->show();
+    }
+
+    void ccTouchCancelled(
+        CCTouch*,
+        CCEvent*
+    ) override {
+        m_dragging = false;
     }
 
     void onEnter() override {
