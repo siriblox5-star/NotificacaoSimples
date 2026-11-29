@@ -71,18 +71,58 @@ class $modify(LunarPlayLayer, PlayLayer) {
 };
 
 // =========================================================
-// BOTÃO FLUTUANTE (Com listener de toque customizado)
+// BOTÃO FLUTUANTE ARRASTÁVEL (Engine nativa do GD)
 // =========================================================
+class DraggableButton : public CCMenuItemSpriteExtra {
+protected:
+    bool m_dragging = false;
+    CCPoint m_offset;
+
+public:
+    static DraggableButton* create(CCNode* normalSprite, CCObject* target, SEL_MenuHandler selector) {
+        auto ret = new DraggableButton();
+        if (ret && ret->init(normalSprite, nullptr, target, selector)) {
+            ret->autorelease();
+            return ret;
+        }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+
+    virtual bool ccTouchBegan(CCTouch* touch, CCEvent* event) {
+        if (!CCMenuItemSpriteExtra::ccTouchBegan(touch, event)) return false;
+        m_dragging = false;
+        auto loc = touch->getLocation();
+        m_offset = this->getParent()->convertToNodeSpace(loc) - this->getPosition();
+        return true;
+    }
+
+    virtual void ccTouchMoved(CCTouch* touch, CCEvent* event) {
+        auto loc = touch->getLocation();
+        auto newPos = this->getParent()->convertToNodeSpace(loc) - m_offset;
+        
+        if (ccpDistance(newPos, this->getPosition()) > 5.0f) {
+            m_dragging = true;
+            this->setPosition(newPos);
+        }
+    }
+
+    virtual void ccTouchEnded(CCTouch* touch, CCEvent* event) {
+        if (!m_dragging) {
+            CCMenuItemSpriteExtra::ccTouchEnded(touch, event);
+        } else {
+            this->unselected();
+        }
+    }
+};
+
 class $modify(ModMenuLayer, MenuLayer) {
     struct Fields {
         CCNode* m_menu_root    = nullptr;
         CCNode* m_content_node = nullptr;
         CCMenu* m_tab_menu     = nullptr;
-        CCMenuItemSpriteExtra* m_float_btn = nullptr;
+        DraggableButton* m_float_btn = nullptr;
         int     m_current_tab  = 0;
-
-        bool    m_dragging = false;
-        CCPoint m_touch_offset;
     };
 
     bool init() {
@@ -94,7 +134,7 @@ class $modify(ModMenuLayer, MenuLayer) {
         auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
         if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
         
-        m_fields->m_float_btn = CCMenuItemSpriteExtra::create(
+        m_fields->m_float_btn = DraggableButton::create(
             floatBtnSpr, this, menu_selector(ModMenuLayer::onToggleMenu));
         m_fields->m_float_btn->setScale(0.8f);
         m_fields->m_float_btn->setPosition({ win.width - 30.f, win.height - 30.f });
@@ -103,45 +143,6 @@ class $modify(ModMenuLayer, MenuLayer) {
         floatMenu->addChild(m_fields->m_float_btn);
         floatMenu->setPosition({ 0, 0 });
         this->addChild(floatMenu, 200);
-
-        // Listener manual de toque para arrastar
-        auto listener = cocos2d::CCEventListenerTouchOneByOne::create();
-        listener->setSwallowTouches(false);
-        
-        listener->onTouchBegan = [this](cocos2d::CCTouch* touch, cocos2d::CCEvent* event) {
-            if (!m_fields->m_float_btn) return false;
-            auto loc = touch->getLocation();
-            auto rect = m_fields->m_float_btn->boundingBox();
-            
-            if (rect.containsPoint(loc)) {
-                m_fields->m_dragging = false;
-                m_fields->m_touch_offset = loc - m_fields->m_float_btn->getPosition();
-                return true;
-            }
-            return false;
-        };
-
-        listener->onTouchMoved = [this](cocos2d::CCTouch* touch, cocos2d::CCEvent* event) {
-            if (!m_fields->m_float_btn) return;
-            auto loc = touch->getLocation();
-            auto newPos = loc - m_fields->m_touch_offset;
-            
-            if (ccpDistance(newPos, m_fields->m_float_btn->getPosition()) > 5.f) {
-                m_fields->m_dragging = true;
-                m_fields->m_float_btn->setPosition(newPos);
-            }
-        };
-
-        listener->onTouchEnded = [this](cocos2d::CCTouch* touch, cocos2d::CCEvent* event) {
-            if (!m_fields->m_float_btn) return;
-            if (!m_fields->m_dragging) {
-                // Se não arrastou, chama a ação do botão
-                this->onToggleMenu(nullptr);
-            }
-            m_fields->m_dragging = false;
-        };
-
-        cocos2d::CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(listener, 0, false);
 
         // --- Raiz do painel ---
         m_fields->m_menu_root = CCNode::create();
