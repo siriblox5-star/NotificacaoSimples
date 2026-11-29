@@ -5,7 +5,6 @@
 #include <Geode/modify/PlayerObject.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 
 using namespace geode::prelude;
@@ -30,8 +29,11 @@ struct LunarState {
     static inline float speedValue = 1.5f;
     static inline float jumpValue = 1.5f;
 
+    static inline int cps = 0;
+
     static void load() {
-        if (loaded) return;
+        if (loaded)
+            return;
 
         auto mod = Mod::get();
 
@@ -70,11 +72,12 @@ struct LunarState {
 
 // =====================================================
 // LUNAR UI
+// Native Geometry Dash button style
 // =====================================================
 
 class LunarUI : public CCLayer {
 protected:
-    CCLayerColor* m_panel = nullptr;
+    CCSprite* m_panel = nullptr;
     CCMenu* m_contentMenu = nullptr;
     CCMenu* m_tabMenu = nullptr;
 
@@ -84,55 +87,140 @@ protected:
 
         LunarState::load();
 
-        m_panel = CCLayerColor::create(
-            ccc4(18, 18, 30, 235),
-            320.f,
-            220.f
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+
+        // ---------------------------------------------
+        // PANEL BACKGROUND
+        // ---------------------------------------------
+
+        m_panel = CCSprite::createWithSpriteFrameName(
+            "GJ_square01.png"
         );
 
         if (!m_panel)
             return false;
 
-        m_panel->setAnchorPoint(ccp(0.f, 0.f));
-        m_panel->setPosition(ccp(0.f, 0.f));
+        m_panel->setPosition(
+            ccp(winSize.width / 2.f, winSize.height / 2.f)
+        );
+
+        m_panel->setScaleX(1.75f);
+        m_panel->setScaleY(1.35f);
+
         this->addChild(m_panel);
+
+        // ---------------------------------------------
+        // TITLE
+        // ---------------------------------------------
 
         auto title = CCLabelBMFont::create(
             "LUNAR MENU",
-            "bigFont.fnt"
+            "goldFont.fnt"
         );
 
         if (title) {
-            title->setScale(0.65f);
-            title->setPosition(ccp(160.f, 200.f));
+            title->setScale(0.75f);
+            title->setPosition(ccp(0.f, 105.f));
             m_panel->addChild(title);
         }
 
-        buildTabs();
-        refreshContent();
+        // ---------------------------------------------
+        // CLOSE BUTTON
+        // ---------------------------------------------
 
-        auto closeLabel = CCLabelBMFont::create(
-            "X",
-            "bigFont.fnt"
+        auto closeSprite = CCSprite::createWithSpriteFrameName(
+            "GJ_closeBtn_001.png"
         );
 
-        if (closeLabel) {
-            auto closeButton = CCMenuItemLabel::create(
-                closeLabel,
+        if (closeSprite) {
+            auto closeButton = CCMenuItemSpriteExtra::create(
+                closeSprite,
                 this,
                 menu_selector(LunarUI::onClose)
             );
 
             auto closeMenu = CCMenu::create();
-
             closeMenu->addChild(closeButton);
-            closeMenu->setPosition(ccp(300.f, 202.f));
+            closeMenu->setPosition(ccp(145.f, 95.f));
 
             m_panel->addChild(closeMenu);
         }
 
+        // ---------------------------------------------
+        // TABS
+        // ---------------------------------------------
+
+        buildTabs();
+        refreshContent();
+
+        // Panel starts closed
+        m_panel->setVisible(false);
+
+        // ---------------------------------------------
+        // OPEN BUTTON
+        // ---------------------------------------------
+
+        auto openSprite = ButtonSprite::create(
+            "LUNAR",
+            "goldFont.fnt",
+            "GJ_button_04.png",
+            0.7f
+        );
+
+        if (openSprite) {
+            auto openButton = CCMenuItemSpriteExtra::create(
+                openSprite,
+                this,
+                menu_selector(LunarUI::onOpen)
+            );
+
+            auto openMenu = CCMenu::create();
+            openMenu->addChild(openButton);
+            openMenu->setPosition(ccp(65.f, 45.f));
+
+            this->addChild(openMenu, 100);
+        }
+
         return true;
     }
+
+    // =================================================
+    // CREATE GD BUTTON
+    // =================================================
+
+    CCMenuItemSpriteExtra* createButton(
+        const std::string& text,
+        SEL_MenuHandler callback,
+        int tag,
+        const char* texture = "GJ_button_05.png"
+    ) {
+        auto sprite = ButtonSprite::create(
+            text.c_str(),
+            "goldFont.fnt",
+            texture,
+            0.65f
+        );
+
+        if (!sprite)
+            return nullptr;
+
+        auto button = CCMenuItemSpriteExtra::create(
+            sprite,
+            this,
+            callback
+        );
+
+        if (!button)
+            return nullptr;
+
+        button->setTag(tag);
+
+        return button;
+    }
+
+    // =================================================
+    // TABS
+    // =================================================
 
     void buildTabs() {
         if (m_tabMenu) {
@@ -150,66 +238,79 @@ protected:
         };
 
         for (int i = 0; i < 3; i++) {
-            auto label = CCLabelBMFont::create(
+            auto button = createButton(
                 names[i],
-                "bigFont.fnt"
+                menu_selector(LunarUI::onTab),
+                i,
+                i == LunarState::currentTab
+                    ? "GJ_button_01.png"
+                    : "GJ_button_05.png"
             );
 
-            if (!label)
+            if (!button)
                 continue;
 
-            label->setScale(0.42f);
-
-            auto item = CCMenuItemLabel::create(
-                label,
-                this,
-                menu_selector(LunarUI::onTab)
+            button->setPosition(
+                ccp(-105.f, 55.f - (i * 48.f))
             );
 
-            if (!item)
-                continue;
-
-            item->setTag(i);
-            item->setPosition(
-                ccp(48.f, 165.f - (i * 48.f))
-            );
-
-            m_tabMenu->addChild(item);
+            m_tabMenu->addChild(button);
         }
 
         m_panel->addChild(m_tabMenu);
     }
 
+    // =================================================
+    // OPTIONS
+    // =================================================
+
     void addOption(
         const std::string& text,
         SEL_MenuHandler callback,
         int tag,
+        float y,
+        bool enabled
+    ) {
+        auto button = createButton(
+            text,
+            callback,
+            tag,
+            enabled
+                ? "GJ_button_01.png"
+                : "GJ_button_05.png"
+        );
+
+        if (!button)
+            return;
+
+        button->setPosition(ccp(55.f, y));
+
+        m_contentMenu->addChild(button);
+    }
+
+    void addAction(
+        const std::string& text,
+        SEL_MenuHandler callback,
         float y
     ) {
-        auto label = CCLabelBMFont::create(
-            text.c_str(),
-            "bigFont.fnt"
+        auto button = createButton(
+            text,
+            callback,
+            0,
+            "GJ_button_02.png"
         );
 
-        if (!label)
+        if (!button)
             return;
 
-        label->setScale(0.43f);
+        button->setPosition(ccp(55.f, y));
 
-        auto item = CCMenuItemLabel::create(
-            label,
-            this,
-            callback
-        );
-
-        if (!item)
-            return;
-
-        item->setTag(tag);
-        item->setPosition(ccp(195.f, y));
-
-        m_contentMenu->addChild(item);
+        m_contentMenu->addChild(button);
     }
+
+    // =================================================
+    // REFRESH
+    // =================================================
 
     void refreshContent() {
         if (m_contentMenu) {
@@ -217,8 +318,19 @@ protected:
             m_contentMenu = nullptr;
         }
 
+        if (m_tabMenu) {
+            m_tabMenu->removeFromParent();
+            m_tabMenu = nullptr;
+        }
+
+        buildTabs();
+
         m_contentMenu = CCMenu::create();
         m_contentMenu->setPosition(ccp(0.f, 0.f));
+
+        // =============================================
+        // PLAYER
+        // =============================================
 
         if (LunarState::currentTab == 0) {
             addOption(
@@ -226,7 +338,8 @@ protected:
                     (LunarState::noclip ? "ON" : "OFF"),
                 menu_selector(LunarUI::onNoclip),
                 0,
-                165.f
+                65.f,
+                LunarState::noclip
             );
 
             addOption(
@@ -234,21 +347,20 @@ protected:
                     (LunarState::speed ? "ON" : "OFF"),
                 menu_selector(LunarUI::onSpeed),
                 0,
-                135.f
+                30.f,
+                LunarState::speed
             );
 
-            addOption(
+            addAction(
                 "Speed -",
                 menu_selector(LunarUI::onSpeedMinus),
-                0,
-                105.f
+                -5.f
             );
 
-            addOption(
+            addAction(
                 "Speed +",
                 menu_selector(LunarUI::onSpeedPlus),
-                0,
-                80.f
+                -35.f
             );
 
             addOption(
@@ -256,7 +368,8 @@ protected:
                     (LunarState::infiniteJump ? "ON" : "OFF"),
                 menu_selector(LunarUI::onInfiniteJump),
                 0,
-                50.f
+                -65.f,
+                LunarState::infiniteJump
             );
 
             addOption(
@@ -264,16 +377,23 @@ protected:
                     (LunarState::jumpPower ? "ON" : "OFF"),
                 menu_selector(LunarUI::onJumpPower),
                 0,
-                20.f
+                -95.f,
+                LunarState::jumpPower
             );
         }
+
+        // =============================================
+        // VISUAL
+        // =============================================
+
         else if (LunarState::currentTab == 1) {
             addOption(
-                std::string("Invisible Fake: ") +
+                std::string("Invisible: ") +
                     (LunarState::invisible ? "ON" : "OFF"),
                 menu_selector(LunarUI::onInvisible),
                 0,
-                155.f
+                55.f,
+                LunarState::invisible
             );
 
             addOption(
@@ -281,30 +401,41 @@ protected:
                     (LunarState::autoClick ? "ON" : "OFF"),
                 menu_selector(LunarUI::onAutoClick),
                 0,
-                115.f
+                15.f,
+                LunarState::autoClick
             );
 
             addOption(
-                std::string("FPS & CPS: ") +
+                std::string("FPS / CPS: ") +
                     (LunarState::showStats ? "ON" : "OFF"),
                 menu_selector(LunarUI::onStats),
                 0,
-                75.f
+                -25.f,
+                LunarState::showStats
             );
         }
+
+        // =============================================
+        // SUPPORT
+        // =============================================
+
         else {
-            addOption(
+            addAction(
                 "Lunar Menu",
                 menu_selector(LunarUI::onAbout),
-                0,
-                145.f
+                40.f
             );
 
-            addOption(
-                "Suggestions / Bugs",
+            addAction(
+                "Suggestions",
                 menu_selector(LunarUI::onAbout),
-                0,
-                105.f
+                0.f
+            );
+
+            addAction(
+                "Report Bugs",
+                menu_selector(LunarUI::onAbout),
+                -40.f
             );
         }
 
@@ -316,8 +447,17 @@ protected:
         refreshContent();
     }
 
+    // =================================================
+    // CALLBACKS
+    // =================================================
+
+    void onOpen(CCObject*) {
+        m_panel->setVisible(true);
+        refreshContent();
+    }
+
     void onClose(CCObject*) {
-        this->setVisible(false);
+        m_panel->setVisible(false);
     }
 
     void onTab(CCObject* sender) {
@@ -417,6 +557,9 @@ class $modify(LunarPlayLayer, PlayLayer) {
         int frameCount = 0;
         int fps = 0;
 
+        float cpsTimer = 0.f;
+        int cpsCount = 0;
+
         float autoClickTimer = 0.f;
     };
 
@@ -429,13 +572,12 @@ class $modify(LunarPlayLayer, PlayLayer) {
         auto ui = LunarUI::create();
 
         if (ui) {
-            ui->setPosition(ccp(12.f, 12.f));
             this->addChild(ui, 999);
             m_fields->ui = ui;
         }
 
         auto stats = CCLabelBMFont::create(
-            "FPS: 0",
+            "FPS: 0 | CPS: 0",
             "bigFont.fnt"
         );
 
@@ -481,10 +623,19 @@ class $modify(LunarPlayLayer, PlayLayer) {
         m_fields->fpsTimer += dt;
         m_fields->frameCount++;
 
+        // CPS
+        m_fields->cpsTimer += dt;
+
         if (m_fields->fpsTimer >= 1.f) {
             m_fields->fps = m_fields->frameCount;
             m_fields->frameCount = 0;
             m_fields->fpsTimer = 0.f;
+        }
+
+        if (m_fields->cpsTimer >= 1.f) {
+            LunarState::cps = m_fields->cpsCount;
+            m_fields->cpsCount = 0;
+            m_fields->cpsTimer = 0.f;
         }
 
         if (m_fields->statsLabel) {
@@ -493,14 +644,11 @@ class $modify(LunarPlayLayer, PlayLayer) {
             );
 
             if (LunarState::showStats) {
-                auto text = fmt::format(
-                    "FPS: {}",
-                    m_fields->fps
-                );
+                auto text =
+                    "FPS: " + std::to_string(m_fields->fps) +
+                    " | CPS: " + std::to_string(LunarState::cps);
 
-                m_fields->statsLabel->setString(
-                    text.c_str()
-                );
+                m_fields->statsLabel->setString(text.c_str());
             }
         }
 
@@ -525,6 +673,10 @@ class $modify(LunarPlayLayer, PlayLayer) {
         else {
             m_fields->autoClickTimer = 0.f;
         }
+    }
+
+    void countClick() {
+        m_fields->cpsCount++;
     }
 };
 
@@ -614,7 +766,6 @@ class $modify(LunarMenuLayer, MenuLayer) {
         auto ui = LunarUI::create();
 
         if (ui) {
-            ui->setPosition(ccp(12.f, 12.f));
             this->addChild(ui, 999);
         }
 
