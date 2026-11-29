@@ -4,10 +4,17 @@
 
 using namespace geode::prelude;
 
+// Estado global simples
+struct LunarState {
+    static inline bool menu_open = false;
+    static inline bool noclip = false;
+    static inline bool speed_toggle = false;
+    static inline float speed_val = 1.0f;
+};
+
 class $modify(ModMenuLayer, MenuLayer) {
     struct Fields {
         CCNode* m_menu_root = nullptr;
-        bool    m_is_open = false; // Começa fechado, só o botão fica na tela
     };
 
     bool init() {
@@ -15,76 +22,106 @@ class $modify(ModMenuLayer, MenuLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        // --- Raiz do Painel (O Menu em si) ---
+        // --- Painel Compacto ---
         m_fields->m_menu_root = CCNode::create();
         m_fields->m_menu_root->setPosition({ win.width / 2, win.height / 2 });
-        m_fields->m_menu_root->setVisible(false); // Escondido no início
+        m_fields->m_menu_root->setVisible(LunarState::menu_open);
         this->addChild(m_fields->m_menu_root, 100);
 
-        // Fundo do painel
         auto bg = CCScale9Sprite::create("GJ_square01.png");
-        bg->setContentSize({ 360.f, 350.f });
+        bg->setContentSize({ 260.f, 160.f });
         bg->setPosition({ 0, 0 });
         m_fields->m_menu_root->addChild(bg);
 
-        // Título
-        auto title = CCLabelBMFont::create("Mod Menu", "goldFont.fnt");
-        title->setScale(0.85f);
-        title->setPosition({ 0, 145.f });
+        auto title = CCLabelBMFont::create("LUNAR", "goldFont.fnt");
+        title->setScale(0.7f);
+        title->setPosition({ 0, 60.f });
         m_fields->m_menu_root->addChild(title);
 
-        // Abas (Decorativas por enquanto)
-        const char* tabs[] = { "Player", "Level", "Misc" };
-        float tab_w = 105.f;
-        float start_x = -tab_w;
-        for (int i = 0; i < 3; i++) {
-            auto btnSprite = ButtonSprite::create(tabs[i], "bigFont.fnt", "GJ_button_01.png", 0.55f);
-            if (i != 0) btnSprite->setColor({ 120, 120, 120 }); // Aba inativa escura
-            btnSprite->setPosition({ start_x + tab_w * i, 105.f });
-            m_fields->m_menu_root->addChild(btnSprite);
-        }
-
-        // Linha divisória
         auto line = CCSprite::createWithSpriteFrameName("GJ_line_001.png");
         if (line) {
-            line->setScaleX(0.95f);
-            line->setPosition({ 0, 75.f });
+            line->setScaleX(0.7f);
+            line->setPosition({ 0, 45.f });
             m_fields->m_menu_root->addChild(line);
         }
 
-        // --- Botão Flutuante (O que abre e fecha) ---
+        // --- Menu de Itens ---
+        auto items_menu = CCMenu::create();
+        items_menu->setPosition({ 0, 0 });
+        m_fields->m_menu_root->addChild(items_menu);
+
+        // 1. Noclip Toggle
+        auto noclip_lbl = CCLabelBMFont::create("Noclip", "bigFont.fnt");
+        noclip_lbl->setScale(0.5f);
+        noclip_lbl->setAnchorPoint({ 0.f, 0.5f });
+        noclip_lbl->setPosition({ -110.f, 20.f });
+        m_fields->m_menu_root->addChild(noclip_lbl);
+
+        auto toggle_noclip = CCMenuItemToggler::createWithStandardSprites(
+            this, menu_selector(ModMenuLayer::onToggleNoclip), 0.7f);
+        toggle_noclip->toggle(LunarState::noclip);
+        toggle_noclip->setPosition({ 80.f, 20.f });
+        items_menu->addChild(toggle_noclip);
+
+        // 2. Speed Toggle
+        auto speed_lbl = CCLabelBMFont::create("Speed", "bigFont.fnt");
+        speed_lbl->setScale(0.5f);
+        speed_lbl->setAnchorPoint({ 0.f, 0.5f });
+        speed_lbl->setPosition({ -110.f, -10.f });
+        m_fields->m_menu_root->addChild(speed_lbl);
+
+        auto toggle_speed = CCMenuItemToggler::createWithStandardSprites(
+            this, menu_selector(ModMenuLayer::onToggleSpeed), 0.7f);
+        toggle_speed->toggle(LunarState::speed_toggle);
+        toggle_speed->setPosition({ 80.f, -10.f });
+        items_menu->addChild(toggle_speed);
+
+        // 3. Speed Slider
+        auto slider_bg = CCScale9Sprite::create("GJ_sliderBar.png");
+        slider_bg->setContentSize({ 180.f, 10.f });
+        slider_bg->setPosition({ 0, -40.f });
+        slider_bg->setColor({ 50, 50, 50 });
+        m_fields->m_menu_root->addChild(slider_bg);
+
+        auto slider = Slider::create(this, menu_selector(ModMenuLayer::onSpeedSlide), 0.5f);
+        slider->setPosition({ 0, -40.f });
+        slider->setValue((LunarState::speed_val - 0.5f) / 4.5f); // de 0.5 a 5.0
+        m_fields->m_menu_root->addChild(slider);
+
+        // --- Botão Flutuante ---
         auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
-        if (!floatBtnSpr) {
-            // Fallback caso o sprite não carregue
-            floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
-        }
+        if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
 
         auto floatBtn = CCMenuItemSpriteExtra::create(
             floatBtnSpr, this, menu_selector(ModMenuLayer::onToggleMenu));
         
         floatBtn->setScale(0.8f);
-        floatBtn->setPosition({ win.width - 40.f, win.height - 40.f }); // Canto superior direito
+        floatBtn->setPosition({ win.width - 40.f, win.height - 40.f });
 
         auto floatMenu = CCMenu::create();
         floatMenu->addChild(floatBtn);
         floatMenu->setPosition({ 0, 0 });
-        this->addChild(floatMenu, 200); // Z-order alto pra ficar por cima de tudo
+        this->addChild(floatMenu, 200);
 
         return true;
     }
 
     void onToggleMenu(CCObject*) {
-        m_fields->m_is_open = !m_fields->m_is_open;
-        m_fields->m_menu_root->setVisible(m_fields->m_is_open);
-        
-        // Feedback visual (muda a cor do botão quando aberto)
-        auto floatMenu = this->getChildByTag(200); // Pega o menu do botão
-        if (floatMenu) {
-            auto btn = static_cast<CCMenuItemSpriteExtra*>(floatMenu->getChildByTag(0));
-            // Como o botão não tem tag, usamos o cast direto do primeiro filho
-            if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(floatMenu->getChildren()->objectAtIndex(0))) {
-                item->setColor(m_fields->m_is_open ? ccColor3B{ 100, 255, 100 } : ccColor3B{ 255, 255, 255 });
-            }
-        }
+        LunarState::menu_open = !LunarState::menu_open;
+        m_fields->m_menu_root->setVisible(LunarState::menu_open);
+    }
+
+    void onToggleNoclip(CCObject* sender) {
+        LunarState::noclip = !LunarState::noclip;
+    }
+
+    void onToggleSpeed(CCObject* sender) {
+        LunarState::speed_toggle = !LunarState::speed_toggle;
+    }
+
+    void onSpeedSlide(CCObject* sender) {
+        auto slider = static_cast<Slider*>(sender);
+        float val = slider->getValue();
+        LunarState::speed_val = 0.5f + (val * 4.5f); // Mapeia de 0 a 1 pra 0.5 a 5.0
     }
 };
