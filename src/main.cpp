@@ -178,7 +178,6 @@ static void handleGDToggle(
         return;
     }
 
-    // Read the state after the game toggles the button.
     bool newState = toggler->isToggled();
 
     setToggleState(key, newState);
@@ -458,9 +457,7 @@ protected:
             m_pages[i] = page;
         }
 
-        // ======================================
         // LEVEL PAGE
-        // ======================================
 
         auto levelMenu = CCMenu::create();
 
@@ -494,9 +491,7 @@ protected:
             -96.f, 84.f, -40.f
         );
 
-        // ======================================
         // UNIVERSAL PAGE
-        // ======================================
 
         addTabHint(
             m_pages[1],
@@ -506,9 +501,7 @@ protected:
             6.f
         );
 
-        // ======================================
         // BOT PAGE
-        // ======================================
 
         auto botMenu = CCMenu::create();
 
@@ -537,9 +530,7 @@ protected:
         return true;
     }
 
-    // ======================================
     // TAB SELECTION
-    // ======================================
 
     void setActiveTab(int idx) {
         if (idx < 0 || idx >= TAB_COUNT) {
@@ -587,9 +578,7 @@ protected:
         setActiveTab(sender->getTag());
     }
 
-    // ======================================
     // TOGGLE CALLBACKS
-    // ======================================
 
     void onNoclip(CCObject* sender) {
         handleGDToggle(sender, "noclip");
@@ -723,44 +712,26 @@ class $modify(LunarPlayLayer, PlayLayer) {
         float holdTimer = 0.f;
     };
 
-    // ======================================
     // RELEASE BOT INPUT
-    // ======================================
 
     void releaseBotInput() {
         if (!m_fields->holdingJump) {
             return;
         }
 
-        this->releaseButton(
-            static_cast<PlayerButton>(1),
-            true
-        );
-
-        this->releaseButton(
-            static_cast<PlayerButton>(1),
-            false
-        );
+        // Release jump for player 1.
+        this->handleButton(false, 1, true);
 
         m_fields->holdingJump = false;
         m_fields->holdTimer = 0.f;
     }
 
-    // ======================================
     // PRESS BOT INPUT
-    // ======================================
 
     void pressBotInput(float holdDuration) {
         if (!m_fields->holdingJump) {
-            this->pushButton(
-                static_cast<PlayerButton>(1),
-                true
-            );
-
-            this->pushButton(
-                static_cast<PlayerButton>(1),
-                false
-            );
+            // Press jump for player 1.
+            this->handleButton(true, 1, true);
 
             m_fields->holdingJump = true;
         }
@@ -770,9 +741,7 @@ class $modify(LunarPlayLayer, PlayLayer) {
         }
     }
 
-    // ======================================
     // AUTOPLAY DETECTION
-    // ======================================
 
     bool shouldAutoJump(PlayerObject* p1) {
         if (!p1 || !m_objects) {
@@ -868,9 +837,7 @@ class $modify(LunarPlayLayer, PlayLayer) {
         return false;
     }
 
-    // ======================================
     // AUTOPLAY UPDATE
-    // ======================================
 
     void updateAutoPlay(float dt) {
         bool botOn = getToggleState("autoplay");
@@ -904,9 +871,7 @@ class $modify(LunarPlayLayer, PlayLayer) {
         }
     }
 
-    // ======================================
     // POST UPDATE
-    // ======================================
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
@@ -936,9 +901,7 @@ class $modify(LunarPlayLayer, PlayLayer) {
         m_fields->wasOn = enabled;
     }
 
-    // ======================================
     // NOCLIP
-    // ======================================
 
     void destroyPlayer(
         PlayerObject* player,
