@@ -5,25 +5,25 @@
 
 using namespace geode::prelude;
 
-class LunarPopup : public Popup<> {
+class LunarPopup : public geode::Popup<> {
 protected:
     bool setup() override {
         this->setTitle("Lunar Mod Menu");
 
         auto menu = CCMenu::create();
         menu->setPosition({0, 0});
-        this->addChild(menu);
+        m_mainLayer->addChild(menu);
 
         auto title = CCLabelBMFont::create(
             "LUNAR MENU", "bigFont.fnt"
         );
-        title->setPosition({150, 160});
         title->setScale(0.65f);
-        this->addChild(title);
+        title->setPosition({150, 145});
+        m_mainLayer->addChild(title);
 
-        addToggle(menu, "Show FPS", 1, 110);
+        addToggle(menu, "Show FPS", 1, 105);
         addToggle(menu, "Auto Retry", 2, 65);
-        addToggle(menu, "Mod Enabled", 3, 20);
+        addToggle(menu, "Mod Enabled", 3, 25);
 
         return true;
     }
@@ -33,7 +33,7 @@ protected:
         label->setScale(0.45f);
         label->setAnchorPoint({0, 0.5f});
         label->setPosition({65, y});
-        this->addChild(label);
+        m_mainLayer->addChild(label);
 
         auto toggle = CCMenuItemToggler::createWithStandardSprites(
             this,
@@ -46,12 +46,17 @@ protected:
 
         bool enabled = false;
 
-        if (tag == 1)
-            enabled = Mod::get()->getSettingValue<bool>("show-fps");
-        else if (tag == 2)
-            enabled = Mod::get()->getSettingValue<bool>("auto-retry");
-        else if (tag == 3)
-            enabled = Mod::get()->getSettingValue<bool>("mod-enabled");
+        switch (tag) {
+            case 1:
+                enabled = Mod::get()->getSettingValue<bool>("show-fps");
+                break;
+            case 2:
+                enabled = Mod::get()->getSettingValue<bool>("auto-retry");
+                break;
+            case 3:
+                enabled = Mod::get()->getSettingValue<bool>("mod-enabled");
+                break;
+        }
 
         toggle->toggle(enabled);
         menu->addChild(toggle);
@@ -65,11 +70,9 @@ protected:
             case 1:
                 Mod::get()->setSettingValue("show-fps", enabled);
                 break;
-
             case 2:
                 Mod::get()->setSettingValue("auto-retry", enabled);
                 break;
-
             case 3:
                 Mod::get()->setSettingValue("mod-enabled", enabled);
                 break;
@@ -110,8 +113,8 @@ class $modify(LunarMenuLayer, MenuLayer) {
         );
 
         button->setPosition({48, 45});
-
         menu->addChild(button);
+
         this->addChild(menu, 100);
 
         return true;
