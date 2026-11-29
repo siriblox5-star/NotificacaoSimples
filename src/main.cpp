@@ -131,7 +131,7 @@ protected:
 
     // Parágrafo
     void addParagraph(CCNode* tab, std::string const& text, float y, float scale = 0.8f) {
-        auto ta = TextArea::create(text, "chatFont.fnt", scale, 300.f, {0.5f, 0.5f}, 18.f, false);
+        auto ta = TextArea::create(text, "chatFont.fnt", scale, 300.f, {0.5f, 0.5f}, 18.f, false, 0);
         ta->setPosition({190, y});
         tab->addChild(ta);
     }
@@ -145,7 +145,7 @@ protected:
         bg->setPosition({190, y});
         tab->addChild(bg);
 
-        auto ta = TextArea::create(initial, "chatFont.fnt", 0.7f, 300.f, {0.5f, 0.5f}, 14.f, false);
+        auto ta = TextArea::create(initial, "chatFont.fnt", 0.7f, 300.f, {0.5f, 0.5f}, 14.f, false, 0);
         ta->setPosition({190, y});
         tab->addChild(ta);
 
@@ -185,14 +185,16 @@ protected:
             return fmt::format("noclip={} hitbox={} speed={:.2f}", LM::noclip, LM::hitbox, LM::speed);
         };
 
-        auto ta = this->addCode(tab, m, dbg(), dbg, 85);
         auto current = std::make_shared<int>(0);
+        auto text = [current, dbg, cfg]() -> std::string {
+            return *current == 0 ? dbg() : cfg();
+        };
 
-        // reaproveita o botão copiar: o texto copiado segue o dropdown
-        // (o getText acima já lê dbg; aqui trocamos exibição + conteúdo)
-        this->addDropdown(tab, 250, 140, {"Debug info", "Config atual"}, [=](int i) {
+        auto ta = this->addCode(tab, m, dbg(), text, 85);
+
+        this->addDropdown(tab, 250, 140, {"Debug info", "Config atual"}, [current, ta, text](int i) {
             *current = i;
-            ta->setString(i == 0 ? dbg() : cfg());
+            ta->setString(text());
         });
     }
 
