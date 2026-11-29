@@ -1,205 +1,437 @@
+// language: C++, file: src/main.cpp, runtime: Geode SDK, target: Geometry Dash 2.2091
 #include <Geode/Geode.hpp>
-#include <Geode/modify/PauseLayer.hpp>
+#include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
-#include <Geode/modify/GJBaseGameLayer.hpp>
-#include <sstream>
+#include <Geode/ui/Popup.hpp>
+
+#include <cmath>
+#include <string>
+#include <unordered_map>
 
 using namespace geode::prelude;
 
-static bool g_noclip = false;
-static bool g_speedOn = false;
-static float g_speed = 1.0f;
-static bool g_autoPulo = false;
-static bool g_aprender = false;
+// ==========================================
+// CONFIGURATION
+// ==========================================
 
-static float const DISTANCIA = 40.f; // maior = Auto Pulo pula mais cedo
-static int const SEGURAR = 4;        // ticks segurando no Auto Aprender
-static int const JANELA = 120;       // ticks testados antes da morte
+constexpr float SPEEDHACK_MULT = 1.25f;
+constexpr float AUTOPLAY_LOOKAHEAD_X = 68.f;
+constexpr float AUTOPLAY_LEDGE_DROP_Y = 24.f;
+constexpr float AUTOPLAY_MIN_HOLD_TIME = 0.05f;
 
-struct Input { int frame; int down; int button; int p1; };
-struct Pulo { int frame; int morte; };
-enum class Bot { Parado, Gravando, Reproduzindo };
+static constexpr ccColor3B GD_NATIVE_COLOR = {
+    255, 255, 255
+};
 
-static std::vector<Input> g_macro;
-static std::vector<Pulo> g_pulos;
-static Bot g_bot = Bot::Parado;
-static size_t g_index = 0;
-static bool g_injetando = false;
-static bool g_segurando = false;
-static int g_frameMorte = -1;
+// ==========================================
+// TOGGLE STORAGE
+// ==========================================
 
-static void salvar() {
-    Mod::get()->setSavedValue("noclip", g_noclip);
-    Mod::get()->setSavedValue("speed-on", g_speedOn);
-    Mod::get()->setSavedValue("speed", g_speed);
-    Mod::get()->setSavedValue("auto-pulo", g_autoPulo);
-    Mod::get()->setSavedValue("aprender", g_aprender);
+static std::unordered_map<std::string, bool>& sessionToggleMap() {
+    static std::unordered_map<std::string, bool> map;
+    return map;
 }
 
-$on_mod(Loaded) {
-    g_noclip = Mod::get()->getSavedValue<bool>("noclip", false);
-    g_speedOn = Mod::get()->getSavedValue<bool>("speed-on", false);
-    g_speed = Mod::get()->getSavedValue<float>("speed", 1.0f);
-    g_autoPulo = Mod::get()->getSavedValue<bool>("auto-pulo", false);
-    g_aprender = Mod::get()->getSavedValue<bool>("aprender", false);
-}
+static bool getToggleState(const char* key) {
+    auto& map = sessionToggleMap();
 
-static void aviso(char const* texto) {
-    Notification::create(texto, NotificationIcon::Info)->show();
-}
-
-static void salvarMacro() {
-    std::ostringstream out;
-    for (auto& i : g_macro)
-        out << i.frame << ' ' << i.down << ' ' << i.button << ' ' << i.p1 << ' ';
-    Mod::get()->setSavedValue<std::string>("macro", out.str());
-    aviso("Macro salva");
-}
-
-static void carregarMacro() {
-    std::istringstream in(Mod::get()->getSavedValue<std::string>("macro", ""));
-    g_macro.clear();
-    Input i;
-    while (in >> i.frame >> i.down >> i.button >> i.p1) g_macro.push_back(i);
-    g_bot = Bot::Parado;
-    aviso(g_macro.empty() ? "Nenhuma macro salva" : "Macro carregada");
-}
-
-class ModMenu : public geode::Popup {
-protected:
-    CCLabelBMFont* m_speedLabel = nullptr;
-    CCLabelBMFont* m_botLabel = nullptr;
-    CCLabelBMFont* m_macroLabel = nullptr;
-    std::vector<CCNode*> m_pages[4];
-    ButtonSprite* m_tabs[4] = {};
-
-    bool init() {
-        if (!Popup::init(340.f, 220.f)) return false;
-        this->setTitle("Mod Menu");
-
-        char const* nomes[4] = {"Player", "Universal", "Bot", "Macro"};
-        for (int i = 0; i < 4; i++) addTab(i, nomes[i], 155.f - i * 35.f);
-
-        addToggle(0, "Noclip", 130.f, &g_noclip);
-        addToggle(0, "Auto Aprender", 90.f, &g_aprender);
-
-        addToggle(1, "Speedhack", 130.f, &g_speedOn);
-        m_speedLabel = addLabel(1, 220.f, 80.f);
-        addButton(1, "-", 170.f, 80.f, [this] { mudarSpeed(-0.1f); });
-        addButton(1, "+", 270.f, 80.f, [this] { mudarSpeed(0.1f); });
-
-        addButton(2, "Gravar", 220.f, 150.f, [this] {
-            g_macro.clear();
-            g_bot = Bot::Gravando;
-            atualizar();
-            aviso("Reinicie a fase para gravar");
-        });
-        addButton(2, "Reproduzir", 220.f, 115.f, [this] {
-            if (g_macro.empty()) return aviso("Macro vazia");
-            g_bot = Bot::Reproduzindo;
-            g_index = 0;
-            atualizar();
-            aviso("Reinicie a fase para reproduzir");
-        });
-        addButton(2, "Parar", 220.f, 80.f, [this] {
-            g_bot = Bot::Parado;
-            atualizar();
-        });
-        addToggle(2, "Auto Pulo", 45.f, &g_autoPulo);
-        m_botLabel = addLabel(2, 220.f, 15.f);
-
-        addButton(3, "Salvar", 220.f, 150.f, [] { salvarMacro(); });
-        addButton(3, "Carregar", 220.f, 115.f, [this] {
-            carregarMacro();
-            atualizar();
-        });
-        addButton(3, "Apagar", 220.f, 80.f, [this] {
-            g_macro.clear();
-            g_pulos.clear();
-            g_bot = Bot::Parado;
-            atualizar();
-        });
-        m_macroLabel = addLabel(3, 220.f, 40.f);
-
-        atualizar();
-        showTab(0);
-        return true;
+    auto it = map.find(key);
+    if (it != map.end()) {
+        return it->second;
     }
 
-    void addTab(int index, char const* nome, float y) {
-        m_tabs[index] = ButtonSprite::create(nome);
-        m_tabs[index]->setScale(0.6f);
-        auto button = CCMenuItemExt::createSpriteExtra(
-            m_tabs[index],
-            [this, index](CCMenuItemSpriteExtra*) { showTab(index); }
-        );
-        button->setPosition({60.f, y});
-        m_buttonMenu->addChild(button);
+    bool value = Mod::get()->getSavedValue<bool>(key, false);
+    map[key] = value;
+    return value;
+}
+
+static void setToggleState(const char* key, bool value) {
+    sessionToggleMap()[key] = value;
+    Mod::get()->setSavedValue<bool>(key, value);
+}
+
+// ==========================================
+// CREATE TOGGLE
+// ==========================================
+
+static CCMenuItemToggler* makeGDToggle(
+    const char* key,
+    CCObject* target,
+    SEL_MenuHandler selector
+) {
+    auto offSprite = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+    auto onSprite = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+
+    if (!offSprite || !onSprite) {
+        return nullptr;
     }
 
-    void showTab(int index) {
-        for (int i = 0; i < 4; i++) {
-            for (auto node : m_pages[i]) node->setVisible(i == index);
-            m_tabs[i]->setColor(i == index ? ccc3(255, 255, 255) : ccc3(110, 110, 110));
+    auto toggler = CCMenuItemToggler::create(
+        offSprite,
+        onSprite,
+        target,
+        selector
+    );
+
+    if (!toggler) {
+        return nullptr;
+    }
+
+    toggler->toggle(getToggleState(key));
+    toggler->setScale(0.75f);
+    toggler->setUserObject("toggle-key", CCString::create(key));
+
+    return toggler;
+}
+
+// ==========================================
+// FIND PLAYLAYER
+// ==========================================
+
+static PlayLayer* findPlayLayer(CCNode* node) {
+    if (!node) return nullptr;
+
+    if (auto pl = typeinfo_cast<PlayLayer*>(node)) {
+        return pl;
+    }
+
+    auto children = node->getChildren();
+    if (!children) return nullptr;
+
+    for (unsigned int i = 0; i < children->count(); i++) {
+        auto child = static_cast<CCNode*>(children->objectAtIndex(i));
+        if (auto found = findPlayLayer(child)) {
+            return found;
         }
     }
 
-    CCLabelBMFont* addLabel(int page, float x, float y) {
-        auto label = CCLabelBMFont::create("", "bigFont.fnt");
-        label->setScale(0.45f);
-        label->setPosition({x, y});
-        m_mainLayer->addChild(label);
-        m_pages[page].push_back(label);
-        return label;
-    }
+    return nullptr;
+}
 
-    void addButton(int page, char const* texto, float x, float y, std::function<void()> acao) {
-        auto sprite = ButtonSprite::create(texto);
-        sprite->setScale(0.7f);
-        auto button = CCMenuItemExt::createSpriteExtra(
-            sprite,
-            [acao](CCMenuItemSpriteExtra*) { acao(); }
-        );
-        button->setPosition({x, y});
-        m_buttonMenu->addChild(button);
-        m_pages[page].push_back(button);
-    }
+// ==========================================
+// APPLY TOGGLE EFFECT
+// ==========================================
 
-    void addToggle(int page, char const* nome, float y, bool* value) {
-        auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(
-            0.8f, [value](CCMenuItemToggler* t) {
-                *value = !t->isToggled();
-                salvar();
+static void applyToggleEffectNow(const char* key, bool enabled) {
+    auto scene = CCDirector::get()->getRunningScene();
+    if (!scene) return;
+
+    if (std::string(key) == "hitboxes") {
+        auto pl = findPlayLayer(scene);
+        if (!pl) return;
+
+        pl->m_isDebugDrawEnabled = enabled;
+
+        if (pl->m_debugDrawNode) {
+            pl->m_debugDrawNode->setVisible(enabled);
+            if (!enabled) {
+                pl->m_debugDrawNode->clear();
             }
+        }
+
+        if (enabled) {
+            pl->updateDebugDraw();
+        }
+    }
+}
+
+// ==========================================
+// TOGGLE CALLBACK
+// ==========================================
+
+static void handleGDToggle(CCObject* sender, const char* key) {
+    auto toggler = typeinfo_cast<CCMenuItemToggler*>(sender);
+    if (!toggler) return;
+
+    bool newState = !toggler->isToggled();
+    setToggleState(key, newState);
+    applyToggleEffectNow(key, newState);
+}
+
+// ==========================================
+// ADD MENU ROW
+// ==========================================
+
+static void addGDRow(
+    CCMenu* menu,
+    const char* label,
+    const char* key,
+    CCObject* target,
+    SEL_MenuHandler selector,
+    float labelX,
+    float toggleX,
+    float y
+) {
+    auto lbl = CCLabelBMFont::create(label, "bigFont.fnt");
+    if (lbl) {
+        lbl->setScale(0.45f);
+        lbl->setAnchorPoint({0.f, 0.5f});
+        lbl->setPosition({labelX, y});
+        menu->addChild(lbl);
+    }
+
+    auto toggler = makeGDToggle(key, target, selector);
+    if (!toggler) return;
+
+    toggler->setPosition({toggleX, y});
+    menu->addChild(toggler);
+}
+
+// ==========================================
+// TAB HINT
+// ==========================================
+
+static void addTabHint(
+    CCNode* parent,
+    const char* title,
+    const char* subtitle,
+    float x,
+    float y
+) {
+    auto titleLabel = CCLabelBMFont::create(title, "bigFont.fnt");
+    if (titleLabel) {
+        titleLabel->setScale(0.52f);
+        titleLabel->setAnchorPoint({0.f, 0.5f});
+        titleLabel->setPosition({x, y + 18.f});
+        parent->addChild(titleLabel);
+    }
+
+    auto subtitleLabel = CCLabelBMFont::create(subtitle, "chatFont.fnt");
+    if (subtitleLabel) {
+        subtitleLabel->setScale(0.75f);
+        subtitleLabel->setAnchorPoint({0.f, 0.5f});
+        subtitleLabel->setPosition({x, y - 10.f});
+        parent->addChild(subtitleLabel);
+    }
+}
+
+// ==========================================
+// LUNAR MENU POPUP
+// ==========================================
+
+class ModMenuPopup : public Popup {
+protected:
+    static constexpr int TAB_COUNT = 3;
+
+    const char* m_tabNames[TAB_COUNT] = {
+        "LEVEL",
+        "UNIVERSAL",
+        "BOT"
+    };
+
+    CCNode* m_pages[TAB_COUNT] = {nullptr, nullptr, nullptr};
+    CCScale9Sprite* m_tabBgs[TAB_COUNT] = {nullptr, nullptr, nullptr};
+    CCScale9Sprite* m_tabBorders[TAB_COUNT] = {nullptr, nullptr, nullptr};
+
+    int m_selectedTab = 0;
+
+    bool init() override {
+        if (!Popup::init(380.f, 220.f)) {
+            return false;
+        }
+
+        this->setTitle("Lunar Menu");
+
+        constexpr float SIDE_W = 116.f;
+        constexpr float LIST_H = 156.f;
+        constexpr float ROW_H = 44.f;
+        constexpr float SIDE_X = 14.f;
+        constexpr float SIDE_Y = 20.f;
+
+        auto sideBg = CCScale9Sprite::create("square02_001.png");
+        if (sideBg) {
+            sideBg->setContentSize({SIDE_W, LIST_H});
+            sideBg->setColor(GD_NATIVE_COLOR);
+            sideBg->setOpacity(175);
+            sideBg->setAnchorPoint({0.f, 0.f});
+            sideBg->setPosition({SIDE_X, SIDE_Y});
+            m_mainLayer->addChild(sideBg, 1);
+        }
+
+        auto contentBg = CCScale9Sprite::create("square02_001.png");
+        if (contentBg) {
+            contentBg->setContentSize({224.f, LIST_H});
+            contentBg->setColor(GD_NATIVE_COLOR);
+            contentBg->setOpacity(175);
+            contentBg->setAnchorPoint({0.f, 0.f});
+            contentBg->setPosition({138.f, SIDE_Y});
+            m_mainLayer->addChild(contentBg, 1);
+        }
+
+        auto tabMenu = CCMenu::create();
+        tabMenu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(tabMenu, 6);
+
+        for (int i = 0; i < TAB_COUNT; i++) {
+            float rowY = SIDE_Y + LIST_H - (i + 0.5f) * ROW_H - 12.f;
+            float centerX = SIDE_X + SIDE_W / 2.f;
+
+            auto border = CCScale9Sprite::create("square02_001.png");
+            if (border) {
+                border->setContentSize({SIDE_W - 4.f, 38.f});
+                border->setColor({255, 255, 255});
+                border->setOpacity(240);
+                border->setPosition({centerX, rowY});
+                m_mainLayer->addChild(border, 2);
+                m_tabBorders[i] = border;
+            }
+
+            auto bg = CCScale9Sprite::create("square02_001.png");
+            if (bg) {
+                bg->setContentSize({SIDE_W - 8.f, 34.f});
+                bg->setColor({255, 255, 255});
+                bg->setOpacity(190);
+                bg->setPosition({centerX, rowY});
+                m_mainLayer->addChild(bg, 3);
+                m_tabBgs[i] = bg;
+            }
+
+            auto hitLayer = CCNode::create();
+            hitLayer->setContentSize({SIDE_W - 8.f, 34.f});
+
+            auto btn = CCMenuItemSpriteExtra::create(
+                hitLayer,
+                this,
+                menu_selector(ModMenuPopup::onSelectTab)
+            );
+            btn->setTag(i);
+            btn->setPosition({centerX, rowY});
+            tabMenu->addChild(btn);
+
+            auto lbl = CCLabelBMFont::create(m_tabNames[i], "bigFont.fnt");
+            if (lbl) {
+                lbl->setScale(0.38f);
+                lbl->setAnchorPoint({0.f, 0.5f});
+                lbl->setPosition({SIDE_X + 18.f, rowY});
+                m_mainLayer->addChild(lbl, 5);
+            }
+
+            auto page = CCNode::create();
+            page->setPosition({146.f, SIDE_Y + LIST_H / 2.f});
+            m_mainLayer->addChild(page, 4);
+            m_pages[i] = page;
+        }
+
+        // LEVEL PAGE
+        auto levelMenu = CCMenu::create();
+        levelMenu->setPosition({104.f, 0.f});
+        m_pages[0]->addChild(levelMenu);
+
+        addGDRow(
+            levelMenu,
+            "Noclip",
+            "noclip",
+            this,
+            menu_selector(ModMenuPopup::onNoclip),
+            -96.f, 84.f, 40.f
         );
-        toggle->toggle(*value);
-        toggle->setPosition({150.f, y});
-        m_buttonMenu->addChild(toggle);
-        m_pages[page].push_back(toggle);
 
-        auto label = addLabel(page, 175.f, y);
-        label->setString(nome);
-        label->setAnchorPoint({0.f, 0.5f});
+        addGDRow(
+            levelMenu,
+            "Speedhack",
+            "speedhack",
+            this,
+            menu_selector(ModMenuPopup::onSpeed),
+            -96.f, 84.f, 0.f
+        );
+
+        addGDRow(
+            levelMenu,
+            "Hitboxes",
+            "hitboxes",
+            this,
+            menu_selector(ModMenuPopup::onHitbox),
+            -96.f, 84.f, -40.f
+        );
+
+        // UNIVERSAL PAGE
+        addTabHint(
+            m_pages[1],
+            "UNIVERSAL",
+            "Opcoes gerais do jogo.",
+            8.f,
+            6.f
+        );
+
+        // BOT PAGE — AUTO PLAY
+        auto botMenu = CCMenu::create();
+        botMenu->setPosition({104.f, 0.f});
+        m_pages[2]->addChild(botMenu);
+
+        addGDRow(
+            botMenu,
+            "Auto Play",
+            "autoplay",
+            this,
+            menu_selector(ModMenuPopup::onAutoPlay),
+            -96.f, 84.f, 20.f
+        );
+
+        addTabHint(
+            m_pages[2],
+            "AUTO BOT",
+            "Salta espinhos, degraus e quedas.",
+            -96.f,
+            -26.f
+        );
+
+        setActiveTab(0);
+        return true;
     }
 
-    void mudarSpeed(float passo) {
-        g_speed = std::clamp(g_speed + passo, 0.1f, 3.0f);
-        salvar();
-        atualizar();
+    void setActiveTab(int idx) {
+        if (idx < 0 || idx >= TAB_COUNT) {
+            return;
+        }
+
+        m_selectedTab = idx;
+
+        for (int i = 0; i < TAB_COUNT; i++) {
+            bool active = (i == idx);
+
+            if (m_pages[i]) {
+                m_pages[i]->setVisible(active);
+            }
+
+            if (m_tabBgs[i]) {
+                m_tabBgs[i]->setColor({255, 255, 255});
+                m_tabBgs[i]->setOpacity(active ? 255 : 190);
+            }
+
+            if (m_tabBorders[i]) {
+                m_tabBorders[i]->setColor({255, 255, 255});
+                m_tabBorders[i]->setOpacity(active ? 240 : 150);
+                m_tabBorders[i]->setVisible(true);
+            }
+        }
     }
 
-    void atualizar() {
-        m_speedLabel->setString(fmt::format("{:.1f}x", g_speed).c_str());
-        char const* estado = g_bot == Bot::Gravando ? "Gravando"
-            : g_bot == Bot::Reproduzindo ? "Reproduzindo" : "Parado";
-        m_botLabel->setString(estado);
-        m_macroLabel->setString(fmt::format("Cliques: {}", g_macro.size()).c_str());
+    void onSelectTab(CCObject* sender) {
+        if (!sender) return;
+        setActiveTab(sender->getTag());
+    }
+
+    void onNoclip(CCObject* sender) {
+        handleGDToggle(sender, "noclip");
+    }
+
+    void onSpeed(CCObject* sender) {
+        handleGDToggle(sender, "speedhack");
+    }
+
+    void onHitbox(CCObject* sender) {
+        handleGDToggle(sender, "hitboxes");
+    }
+
+    void onAutoPlay(CCObject* sender) {
+        handleGDToggle(sender, "autoplay");
     }
 
 public:
-    static ModMenu* create() {
-        auto ret = new ModMenu();
+    static ModMenuPopup* create() {
+        auto ret = new ModMenuPopup();
         if (ret->init()) {
             ret->autorelease();
             return ret;
@@ -209,178 +441,256 @@ public:
     }
 };
 
-class $modify(MenuPauseLayer, PauseLayer) {
-    void customSetup() {
-        PauseLayer::customSetup();
-        auto button = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("MENU"),
-            [](CCMenuItemSpriteExtra*) { ModMenu::create()->show(); }
+// ==========================================
+// MAIN MENU BUTTON
+// ==========================================
+
+class $modify(LunarMenuLayer, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) {
+            return false;
+        }
+
+        auto btn = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create(
+                "LM",
+                "bigFont.fnt",
+                "GJ_button_02.png",
+                0.5f
+            ),
+            this,
+            menu_selector(LunarMenuLayer::onOpenMenu)
         );
-        auto menu = CCMenu::create();
-        menu->setPosition({45.f, 30.f});
-        button->setPosition({0.f, 0.f});
-        menu->addChild(button);
-        this->addChild(menu, 10);
+
+        if (!btn) return true;
+
+        btn->setID("lunar-menu-btn"_spr);
+
+        if (auto bottomMenu = this->getChildByID("bottom-menu")) {
+            bottomMenu->addChild(btn);
+            bottomMenu->updateLayout();
+        } else {
+            auto menu = CCMenu::create();
+            menu->setPosition({30.f, 30.f});
+            menu->addChild(btn);
+            this->addChild(menu);
+        }
+
+        return true;
+    }
+
+    void onOpenMenu(CCObject*) {
+        ModMenuPopup::create()->show();
     }
 };
 
-class $modify(MenuBaseLayer, GJBaseGameLayer) {
-    void handleButton(bool down, int button, bool isPlayer1) {
-        if (PlayLayer::get()) {
-            if (g_bot == Bot::Reproduzindo && !g_injetando) return;
-            if (g_bot == Bot::Gravando)
-                g_macro.push_back({(int)m_gameState.m_currentProgress, down, button, isPlayer1});
-        }
-        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+// ==========================================
+// PAUSE MENU BUTTON
+// ==========================================
+
+class $modify(LunarPause, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
+
+        auto win = CCDirector::get()->getWinSize();
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        this->addChild(menu, 100);
+
+        auto openBtn = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create(
+                "LM",
+                "bigFont.fnt",
+                "GJ_button_02.png",
+                0.5f
+            ),
+            this,
+            menu_selector(LunarPause::onOpenMenuPopup)
+        );
+
+        if (!openBtn) return;
+
+        openBtn->setPosition({
+            win.width - 36.f,
+            win.height / 2.f - 28.f
+        });
+
+        menu->addChild(openBtn);
     }
 
-    bool temPerigo() {
-        auto p = m_player1->getObjectRect();
+    void onOpenMenuPopup(CCObject*) {
+        ModMenuPopup::create()->show();
+    }
+};
 
-        for (auto obj : CCArrayExt<GameObject*>(m_objects)) {
-            float dx = obj->getPositionX() - m_player1->getPositionX();
-            if (dx < -30.f || dx > 150.f) continue;
+// ==========================================
+// PLAYLAYER — NOCLIP, HITBOXES, AUTO PLAY
+// ==========================================
 
-            auto tipo = obj->m_objectType;
-            if (tipo != GameObjectType::Solid &&
-                tipo != GameObjectType::Hazard &&
-                tipo != GameObjectType::AnimatedHazard &&
-                tipo != GameObjectType::Breakable) continue;
+class $modify(LunarPlayLayer, PlayLayer) {
+    struct Fields {
+        bool wasOn = false;
+        bool holdingJump = false;
+        float holdTimer = 0.f;
+    };
 
-            auto r = obj->getObjectRect();
-            float espaco = r.getMinX() - p.getMaxX();
-            bool naFrente = espaco >= 0.f && espaco <= DISTANCIA;
-            bool mesmaAltura = r.getMaxY() > p.getMinY() + 4.f
-                && r.getMinY() < p.getMaxY();
-
-            if (naFrente && mesmaAltura) return true;
+    void releaseBotInput() {
+        if (m_fields->holdingJump) {
+            this->releaseButton(1, true);
+            this->releaseButton(1, false);
+            m_fields->holdingJump = false;
+            m_fields->holdTimer = 0.f;
         }
+    }
+
+    void pressBotInput(float holdDuration) {
+        if (!m_fields->holdingJump) {
+            this->pushButton(1, true);
+            this->pushButton(1, false);
+            m_fields->holdingJump = true;
+        }
+        if (holdDuration > m_fields->holdTimer) {
+            m_fields->holdTimer = holdDuration;
+        }
+    }
+
+    bool shouldAutoJump(PlayerObject* p1) {
+        if (!p1 || !m_objects) return false;
+
+        auto pPos = p1->getPosition();
+        bool onGround = p1->m_isOnGround;
+
+        bool hazardAhead = false;
+        bool stepUpAhead = false;
+        bool floorAhead = false;
+        float nearestHazardDx = 999999.f;
+        float stepHeight = 0.f;
+
+        for (unsigned int i = 0; i < m_objects->count(); i++) {
+            auto obj = static_cast<GameObject*>(m_objects->objectAtIndex(i));
+            if (!obj) continue;
+
+            auto oPos = obj->getPosition();
+            float dx = oPos.x - pPos.x;
+
+            if (dx < -12.f || dx > AUTOPLAY_LOOKAHEAD_X) {
+                continue;
+            }
+
+            float dy = oPos.y - pPos.y;
+            bool isHazard = (obj->m_objectType == GameObjectType::Hazard);
+
+            if (isHazard) {
+                // Espinhos / perigos próximos à altura do jogador
+                if (std::abs(dy) <= 46.f && dx >= 6.f) {
+                    hazardAhead = true;
+                    if (dx < nearestHazardDx) {
+                        nearestHazardDx = dx;
+                    }
+                }
+            } else {
+                // Blocos / plataformas / degraus à frente
+                if (dx > 8.f && dx <= 44.f) {
+                    floorAhead = true;
+                    if (dy >= 14.f && dy <= 64.f) {
+                        stepUpAhead = true;
+                        if (dy > stepHeight) {
+                            stepHeight = dy;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1) Salto antes de espinhos ou pilhas de blocos perigosos
+        if (hazardAhead && nearestHazardDx <= 46.f && (onGround || p1->m_yVelocity <= 2.5f)) {
+            return true;
+        }
+
+        // 2) Salto para subir degraus ou plataformas mais altas (como nas curvas do editor)
+        if (stepUpAhead && (onGround || p1->m_yVelocity <= 1.5f)) {
+            return true;
+        }
+
+        // 3) Salto na borda de plataforma quando há queda/abismo à frente
+        if (onGround && !floorAhead && pPos.y > 25.f) {
+            return true;
+        }
+
+        // 4) Queda livre abaixo do nível de apoio sem chão imediato
+        if (!onGround && !floorAhead && p1->m_yVelocity < -AUTOPLAY_LEDGE_DROP_Y && hazardAhead) {
+            return true;
+        }
+
         return false;
     }
 
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
-        if (!PlayLayer::get() || !m_player1) return;
-
-        int frame = (int)m_gameState.m_currentProgress;
-
-        // macro
-        if (g_bot == Bot::Reproduzindo) {
-            while (g_index < g_macro.size() && g_macro[g_index].frame <= frame) {
-                auto i = g_macro[g_index++];
-                g_injetando = true;
-                this->handleButton(i.down, i.button, i.p1);
-                g_injetando = false;
-            }
+    void updateAutoPlay(float dt) {
+        bool botOn = getToggleState("autoplay");
+        if (!botOn || !m_player1) {
+            releaseBotInput();
             return;
         }
 
-        // auto aprender (tem prioridade sobre o auto pulo)
-        if (g_aprender) {
-            for (auto& p : g_pulos) {
-                if (frame == p.frame) this->handleButton(true, 1, true);
-                if (frame == p.frame + SEGURAR) this->handleButton(false, 1, true);
+        if (m_fields->holdingJump) {
+            m_fields->holdTimer -= dt;
+            if (m_fields->holdTimer <= 0.f && m_player1->m_isOnGround) {
+                releaseBotInput();
+            } else if (m_fields->holdTimer <= -0.18f) {
+                releaseBotInput();
             }
+        }
+
+        if (shouldAutoJump(m_player1)) {
+            float holdTime = m_player1->m_isOnGround ? 0.14f : AUTOPLAY_MIN_HOLD_TIME;
+            pressBotInput(holdTime);
+        }
+    }
+
+    void update(float dt) {
+        PlayLayer::update(dt);
+        updateAutoPlay(dt);
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* obj) {
+        if (getToggleState("noclip")) {
             return;
         }
-
-        // auto pulo
-        bool perigo = g_autoPulo && temPerigo();
-        if (perigo && !g_segurando && m_player1->m_isOnGround) {
-            this->handleButton(true, 1, true);
-            g_segurando = true;
-        }
-        else if (!perigo && g_segurando) {
-            this->handleButton(false, 1, true);
-            g_segurando = false;
-        }
-    }
-};
-
-class $modify(MenuPlayLayer, PlayLayer) {
-    struct Fields {
-        bool usedHack = false;
-    };
-
-    void destroyPlayer(PlayerObject* player, GameObject* object) {
-        if (object != m_anticheatSpike) {
-            if (g_noclip) {
-                m_fields->usedHack = true;
-                return;
-            }
-            if (g_aprender && g_frameMorte < 0)
-                g_frameMorte = (int)m_gameState.m_currentProgress;
-        }
-        PlayLayer::destroyPlayer(player, object);
-    }
-
-    void proximaTentativa(int morte) {
-        if (g_pulos.empty() || morte > g_pulos.back().morte + 10)
-            g_pulos.push_back({morte, morte});
-
-        while (!g_pulos.empty()) {
-            auto& p = g_pulos.back();
-            p.frame -= 2;
-            int minimo = std::max(1, p.morte - JANELA);
-            if (g_pulos.size() > 1)
-                minimo = std::max(minimo, g_pulos[g_pulos.size() - 2].frame + SEGURAR + 1);
-            if (p.frame >= minimo) break;
-            g_pulos.pop_back();
-        }
+        PlayLayer::destroyPlayer(player, obj);
     }
 
     void postUpdate(float dt) {
-        if (g_noclip || g_speedOn || g_autoPulo || g_aprender || g_bot == Bot::Reproduzindo)
-            m_fields->usedHack = true;
         PlayLayer::postUpdate(dt);
-    }
 
-    void resetLevel() {
-        if (g_aprender && g_bot == Bot::Parado && g_frameMorte >= 0)
-            proximaTentativa(g_frameMorte);
-        g_frameMorte = -1;
-        g_segurando = false;
+        bool enabled = getToggleState("hitboxes");
 
-        PlayLayer::resetLevel();
-        m_fields->usedHack = false;
-
-        int frame = (int)m_gameState.m_currentProgress;
-        if (g_bot == Bot::Gravando)
-            std::erase_if(g_macro, [frame](Input const& i) { return i.frame >= frame; });
-        g_index = 0;
-        while (g_index < g_macro.size() && g_macro[g_index].frame < frame) g_index++;
-    }
-
-    void levelComplete() {
-        // guarda na macro o caminho que o Auto Aprender achou
-        if (g_aprender && g_bot == Bot::Parado) {
-            g_macro.clear();
-            for (auto& p : g_pulos) {
-                g_macro.push_back({p.frame, 1, 1, 1});
-                g_macro.push_back({p.frame + SEGURAR, 0, 1, 1});
+        if (enabled) {
+            m_isDebugDrawEnabled = true;
+            if (m_debugDrawNode) {
+                m_debugDrawNode->setVisible(true);
+            }
+            updateDebugDraw();
+        } else if (m_fields->wasOn) {
+            m_isDebugDrawEnabled = false;
+            if (m_debugDrawNode) {
+                m_debugDrawNode->clear();
+                m_debugDrawNode->setVisible(false);
             }
         }
 
-        // modo seguro: não salva a vitória se usou hack ou bot
-        bool wasTest = m_isTestMode;
-        if (m_fields->usedHack) m_isTestMode = true;
-        PlayLayer::levelComplete();
-        m_isTestMode = wasTest;
-        if (g_bot == Bot::Gravando) g_bot = Bot::Parado;
-    }
-
-    void onQuit() {
-        g_bot = Bot::Parado;
-        g_pulos.clear();
-        g_frameMorte = -1;
-        g_segurando = false;
-        PlayLayer::onQuit();
+        m_fields->wasOn = enabled;
     }
 };
 
-class $modify(CCScheduler) {
+// ==========================================
+// SPEEDHACK
+// ==========================================
+
+class $modify(LunarScheduler, CCScheduler) {
     void update(float dt) {
-        if (g_speedOn && PlayLayer::get()) dt *= g_speed;
-        CCScheduler::update(dt);
+        bool enabled = getToggleState("speedhack");
+        float multiplier = enabled ? SPEEDHACK_MULT : 1.f;
+        CCScheduler::update(dt * multiplier);
     }
 };
