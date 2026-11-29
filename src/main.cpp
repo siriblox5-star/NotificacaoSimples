@@ -1,4 +1,6 @@
 #include <Geode/Geode.hpp>
+#include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -48,6 +50,67 @@ namespace LM {
 
 $on_mod(Loaded) { LM::load(); }
 
+// ================= HELPERS =================
+static std::string debugInfo() {
+    return fmt::format("GD {} | Geode {} | {} | LM {}",
+        GEODE_GD_VERSION_STRING, Loader::get()->getVersion().toVString(),
+        GEODE_PLATFORM_NAME, Mod::get()->getVersion().toVString());
+}
+
+static std::string cfgString() {
+    return fmt::format(
+        "noclip={} infJump={} invisible={} autoClick={} jumpPower={}\nspeed={:.2f} jumpMult={:.2f} cps={:.0f}",
+        LM::noclip, LM::infJump, LM::invisible, LM::autoClick, LM::jumpPower,
+        LM::speed, LM::jumpMult, LM::cps);
+}
+
+// ---------- Envio de feedback pro admin (Discord webhook) ----------
+// COLE AQUI a URL do seu webhook. Quem abrir o .geode consegue ver essa URL,
+// então use um canal privado e troque a URL se alguém abusar.
+static constexpr char const* WEBHOOK_URL = "COLE_SEU_WEBHOOK_AQUI";
+static async::TaskHolder<web::WebResponse> s_sendTask;
+
+static bool sendFeedback(std::string const& type, std::string const& msg) {
+    using namespace std::chrono;
+    static steady_clock::time_point last{};
+
+    if (msg.empty()) {
+        Notification::create("Escreva uma mensagem primeiro", NotificationIcon::Warning, 2.f)->show();
+        return false;
+    }
+    if (!std::string_view(WEBHOOK_URL).starts_with("https://")) {
+        Notification::create("Webhook não configurado no mod", NotificationIcon::Error, 2.f)->show();
+        return false;
+    }
+    auto now = steady_clock::now();
+    if (last.time_since_epoch().count() != 0 && now - last < seconds(60)) {
+        Notification::create("Aguarde 60s para enviar de novo", NotificationIcon::Warning, 2.f)->show();
+        return false;
+    }
+    last = now;
+
+    // evita @everyone/@here: coloca um espaço invisível depois de cada @
+    std::string clean;
+    for (char c : msg) {
+        clean += c;
+        if (c == '@') clean += "\xE2\x80\x8B";
+    }
+
+    auto content = fmt::format("**[{}]** {}\n```\n{}\n```", type, clean, debugInfo());
+
+    auto req = web::WebRequest();
+    req.bodyJSON(matjson::makeObject({{"content", content}}));
+
+    s_sendTask.spawn(req.post(WEBHOOK_URL), [](web::WebResponse r) {
+        if (r.ok()) {
+            Notification::create("Enviado ao admin!", NotificationIcon::Success, 2.f)->show();
+        } else {
+            Notification::create(fmt::format("Falha ao enviar ({})", r.code()), NotificationIcon::Error, 2.f)->show();
+        }
+    });
+    return true;
+}
+
 // ================= POPUP =================
 class LunarPopup : public Popup {
 protected:
@@ -57,6 +120,7 @@ protected:
     std::vector<ButtonSprite*> m_tabBtns;
     CCLabelBMFont* m_speedLabel = nullptr;
     CCLabelBMFont* m_jumpLabel = nullptr;
+    CCLabelBMFont* m_cfgLabel = nullptr;
 
     bool init() {
         if (!Popup::init(440.f, 260.f)) return false;
@@ -96,6 +160,7 @@ protected:
             m_tabs[i]->setVisible(i == idx);
             m_tabBtns[i]->updateBGImage(i == idx ? "GJ_button_01.png" : "GJ_button_04.png");
         }
+        if (idx == 3 && m_cfgLabel) m_cfgLabel->setString(cfgString().c_str());
     }
 
     // ---------- Componentes ----------
@@ -106,9 +171,9 @@ protected:
         return m;
     }
 
-    CCLabelBMFont* addLabel(CCNode* tab, char const* text, float x, float y, bool left) {
+    CCLabelBMFont* addLabel(CCNode* tab, char const* text, float x, float y, bool left, float scale = 0.5f) {
         auto lbl = CCLabelBMFont::create(text, "bigFont.fnt");
-        lbl->setScale(0.5f);
+        lbl->setScale(scale);
         if (left) lbl->setAnchorPoint({0, 0.5f});
         lbl->setPosition({x, y});
         tab->addChild(lbl);
@@ -117,8 +182,8 @@ protected:
 
     // Toggle
     void addToggle(CCNode* tab, CCMenu* menu, char const* name, bool* value, float y) {
-        this->addLabel(tab, name, 120.f, y, true);
-        auto t = CCMenuItemExt::createTogglerWithStandardSprites(0.65f, [value](CCMenuItemToggler* t) {
+        this->addLabel(tab, name, 120.f, y, true, 0.45f);
+        auto t = CCMenuItemExt::createTogglerWithStandardSprites(0.55f, [value](CCMenuItemToggler* t) {
             *value = !t->isToggled();
             LM::save();
         });
@@ -127,41 +192,36 @@ protected:
         menu->addChild(t);
     }
 
-    // Slide: Speed
-    void addSpeedSlider(CCNode* tab, float y) {
-        m_speedLabel = this->addLabel(tab, "", CX, y + 20, false);
-        auto sl = Slider::create(this, menu_selector(LunarPopup::onSpeed), 0.8f);
-        sl->setValue((LM::speed - 0.1f) / 2.9f);
-        sl->setPosition({CX, y});
+    // Slide em linha (label à esquerda, slider à direita)
+    CCLabelBMFont* addSliderRow(CCNode* tab, SEL_MenuHandler cb, float norm, float y) {
+        auto lbl = this->addLabel(tab, "", 120.f, y, true, 0.4f);
+        auto sl = Slider::create(this, cb, 0.55f);
+        sl->setValue(norm);
+        sl->setPosition({345.f, y});
         tab->addChild(sl);
-        m_speedLabel->setString(fmt::format("Speed: {:.2f}x", LM::speed).c_str());
+        return lbl;
     }
 
-    void onSpeed(CCObject* s) {
-        LM::speed = 0.1f + static_cast<SliderThumb*>(s)->getValue() * 2.9f;
-        m_speedLabel->setString(fmt::format("Speed: {:.2f}x", LM::speed).c_str());
-        LM::save();
-    }
-
-    // Slide: Jump Power
-    void addJumpSlider(CCNode* tab, float y) {
-        m_jumpLabel = this->addLabel(tab, "", CX, y + 20, false);
-        auto sl = Slider::create(this, menu_selector(LunarPopup::onJump), 0.8f);
-        sl->setValue((LM::jumpMult - 0.5f) / 2.5f);
-        sl->setPosition({CX, y});
-        tab->addChild(sl);
+    void refreshSliderLabels() {
         m_jumpLabel->setString(fmt::format("Jump Power: {:.2f}x", LM::jumpMult).c_str());
+        m_speedLabel->setString(fmt::format("Speed: {:.2f}x", LM::speed).c_str());
     }
 
     void onJump(CCObject* s) {
         LM::jumpMult = 0.5f + static_cast<SliderThumb*>(s)->getValue() * 2.5f;
-        m_jumpLabel->setString(fmt::format("Jump Power: {:.2f}x", LM::jumpMult).c_str());
+        this->refreshSliderLabels();
+        LM::save();
+    }
+
+    void onSpeed(CCObject* s) {
+        LM::speed = 0.1f + static_cast<SliderThumb*>(s)->getValue() * 2.9f;
+        this->refreshSliderLabels();
         LM::save();
     }
 
     // Textbox: CPS
     void addCpsInput(CCNode* tab, float y) {
-        this->addLabel(tab, "Auto Click CPS", 120.f, y, true);
+        this->addLabel(tab, "Auto Click CPS", 120.f, y, true, 0.45f);
         auto input = TextInput::create(90.f, "CPS", "bigFont.fnt");
         input->setCommonFilter(CommonFilter::Float);
         input->setString(fmt::format("{:.0f}", LM::cps));
@@ -199,15 +259,19 @@ protected:
         }
     }
 
-    // Parágrafo
-    void addParagraph(CCNode* tab, std::string const& text, float y, float scale = 0.8f) {
-        auto ta = TextArea::create(text, "chatFont.fnt", scale, 290.f, {0.5f, 0.5f}, 18.f, false, 0);
-        ta->setPosition({CX, y});
-        tab->addChild(ta);
+    // Parágrafo (centralizado, quebra linha sozinho)
+    CCLabelBMFont* addParagraph(CCNode* tab, std::string const& text, float y, float scale = 0.8f) {
+        auto l = CCLabelBMFont::create(text.c_str(), "chatFont.fnt");
+        l->setScale(scale);
+        l->setWidth(290.f / scale);
+        l->setAlignment(kCCTextAlignmentCenter);
+        l->setPosition({CX, y});
+        tab->addChild(l);
+        return l;
     }
 
     // Code (ver) + copiar
-    TextArea* addCode(CCNode* tab, CCMenu* menu, std::string const& initial, std::function<std::string()> getText, float y) {
+    CCLabelBMFont* addCode(CCNode* tab, CCMenu* menu, std::function<std::string()> getText, float y) {
         auto bg = CCScale9Sprite::create("square02b_001.png", {0, 0, 80, 80});
         bg->setContentSize({300, 62});
         bg->setColor({0, 0, 0});
@@ -215,9 +279,12 @@ protected:
         bg->setPosition({CX, y});
         tab->addChild(bg);
 
-        auto ta = TextArea::create(initial, "chatFont.fnt", 0.7f, 285.f, {0.5f, 0.5f}, 14.f, false, 0);
-        ta->setPosition({CX, y});
-        tab->addChild(ta);
+        auto l = CCLabelBMFont::create(getText().c_str(), "chatFont.fnt");
+        l->setScale(0.6f);
+        l->setWidth(280.f / 0.6f);
+        l->setAlignment(kCCTextAlignmentCenter);
+        l->setPosition({CX, y});
+        tab->addChild(l);
 
         auto spr = ButtonSprite::create("Copiar", 70, true, "bigFont.fnt", "GJ_button_01.png", 24.f, 0.5f);
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [getText](auto) {
@@ -226,56 +293,61 @@ protected:
         });
         btn->setPosition({CX, y - 50});
         menu->addChild(btn);
-        return ta;
+        return l;
     }
 
     // ---------- Abas ----------
     void buildPlayer(CCNode* tab) {
         auto m = newMenu(tab);
-        this->addToggle(tab, m, "Noclip", &LM::noclip, 190);
-        this->addToggle(tab, m, "Infinite Jump", &LM::infJump, 157);
-        this->addToggle(tab, m, "Invisible (Fake)", &LM::invisible, 124);
-        this->addToggle(tab, m, "Auto Click", &LM::autoClick, 91);
-        this->addToggle(tab, m, "Jump Power", &LM::jumpPower, 58);
+        this->addToggle(tab, m, "Noclip", &LM::noclip, 200);
+        this->addToggle(tab, m, "Infinite Jump", &LM::infJump, 173);
+        this->addToggle(tab, m, "Invisible (Fake)", &LM::invisible, 146);
+        this->addToggle(tab, m, "Auto Click", &LM::autoClick, 119);
+        this->addToggle(tab, m, "Jump Power", &LM::jumpPower, 92);
+
+        m_jumpLabel = this->addSliderRow(tab, menu_selector(LunarPopup::onJump), (LM::jumpMult - 0.5f) / 2.5f, 65);
+        m_speedLabel = this->addSliderRow(tab, menu_selector(LunarPopup::onSpeed), (LM::speed - 0.1f) / 2.9f, 38);
+        this->refreshSliderLabels();
     }
 
     void buildVisual(CCNode* tab) {
         auto m = newMenu(tab);
-        this->addToggle(tab, m, "Show Hitbox", &LM::hitbox, 190);
-        this->addParagraph(tab, "Mostra as hitboxes de jogador e objetos durante a gameplay. Útil para estudar fases e achar onde você morre.", 135);
+        this->addToggle(tab, m, "Show Hitbox", &LM::hitbox, 200);
+        this->addParagraph(tab, "Mostra as hitboxes de jogador e objetos durante a gameplay. Útil para estudar fases e achar onde você morre.", 140);
     }
 
     void buildFeedback(CCNode* tab) {
         auto m = newMenu(tab, 2);
-        this->addParagraph(tab, "Achou um bug? Copie o conteúdo abaixo e envie junto com o relato.", 185, 0.7f);
+        this->addParagraph(tab, "Descreva o que está acontecendo: bug, erro, crash ou qualquer coisa. Vai direto para o admin, junto com a versão do GD, Geode e plataforma.", 200, 0.55f);
 
-        auto dbg = [] {
-            return fmt::format("GD {} | Geode {} | {} | LM {}",
-                GEODE_GD_VERSION_STRING, Loader::get()->getVersion().toVString(),
-                GEODE_PLATFORM_NAME, Mod::get()->getVersion().toVString());
-        };
-        auto tpl = [dbg] {
-            return fmt::format("Bug:\nPassos:\nEsperado:\n{}", dbg());
-        };
+        static char const* types[] = {"Bug", "Erro", "Crash", "Outro"};
+        auto type = std::make_shared<int>(0);
 
-        auto current = std::make_shared<int>(0);
-        auto text = [current, dbg, tpl]() -> std::string {
-            return *current == 0 ? dbg() : tpl();
-        };
-
-        auto ta = this->addCode(tab, m, dbg(), text, 85);
-
-        this->addLabel(tab, "Conteúdo:", 120.f, 145.f, true);
-        this->addDropdown(tab, 345.f, 145.f, {"Debug info", "Template bug"}, [current, ta, text](int i) {
-            *current = i;
-            ta->setString(text());
+        this->addLabel(tab, "Tipo:", 120.f, 158.f, true, 0.45f);
+        this->addDropdown(tab, 345.f, 158.f, {"Bug", "Erro", "Crash", "Outro"}, [type](int i) {
+            *type = i;
         });
+
+        auto input = TextInput::create(290.f, "Escreva aqui...", "chatFont.fnt");
+        input->setMaxCharCount(300);
+        input->setPosition({CX, 85.f});
+        tab->addChild(input);
+
+        auto spr = ButtonSprite::create("Enviar", 80, true, "bigFont.fnt", "GJ_button_01.png", 24.f, 0.5f);
+        auto btn = CCMenuItemExt::createSpriteExtra(spr, [input, type](auto) {
+            if (sendFeedback(types[*type], input->getString())) {
+                input->setString("");
+            }
+        });
+        btn->setPosition({CX, 42.f});
+        m->addChild(btn);
     }
 
     void buildConfig(CCNode* tab) {
-        this->addSpeedSlider(tab, 185);
-        this->addJumpSlider(tab, 130);
-        this->addCpsInput(tab, 75);
+        auto m = newMenu(tab, 2);
+        this->addCpsInput(tab, 195);
+        this->addParagraph(tab, "Configuração atual (ver e copiar):", 155, 0.7f);
+        m_cfgLabel = this->addCode(tab, m, [] { return cfgString(); }, 105);
     }
 
 public:
