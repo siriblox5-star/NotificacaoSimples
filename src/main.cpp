@@ -5,7 +5,6 @@
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/ui/Popup.hpp>
-#include <Geode/ui/SimpleTextArea.hpp>
 #include <algorithm>
 
 using namespace geode::prelude;
@@ -26,14 +25,14 @@ protected:
 
         this->setTitle("Lunar Menu");
 
-        // Parágrafo dentro do menu (SimpleTextArea do Geode)
-        auto paragraph = SimpleTextArea::create(
-            "Configure as opcoes abaixo para testar fases e treinar sua gameplay.",
+        // Parágrafo dentro do menu
+        auto paragraph = CCLabelBMFont::create(
+            "Configure as opcoes abaixo para testar\nfases e treinar sua gameplay.",
             "chatFont.fnt",
-            0.85f,
-            280.f
+            280.f,
+            kCCTextAlignmentCenter
         );
-        paragraph->setAlignment(CCTextAlignment::kCCTextAlignmentCenter);
+        paragraph->setScale(0.85f);
         paragraph->setPosition({ 165.f, 175.f });
         m_mainLayer->addChild(paragraph, 10);
 
