@@ -215,7 +215,6 @@ public:
 
         root->setVisible(LunarState::menuOpen);
 
-        // Background
         auto bg = CCScale9Sprite::create("GJ_square01.png");
 
         if (bg) {
@@ -224,7 +223,6 @@ public:
             root->addChild(bg);
         }
 
-        // Title
         auto title = CCLabelBMFont::create(
             "LUNAR",
             "goldFont.fnt"
@@ -236,7 +234,6 @@ public:
             root->addChild(title);
         }
 
-        // Separator
         auto line = CCSprite::createWithSpriteFrameName(
             "GJ_line_001.png"
         );
@@ -331,7 +328,7 @@ public:
             items->addChild(autoToggle);
         }
 
-        // Speed slider
+        // Slider
         auto slider = Slider::create(
             parent,
             slideSpeed,
@@ -430,10 +427,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
         return true;
     }
 
-    // =================================================
-    // BUTTONS
-    // =================================================
-
     void onToggleMenu(CCObject*) {
         LunarState::menuOpen = !LunarState::menuOpen;
 
@@ -495,12 +488,14 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
         float playerRight = playerRect.getMaxX();
 
-        float speed = std::max(
-            player->m_speedMultiplier,
-            0.5f
+        // FIX: m_speedMultiplier is double.
+        float speed = static_cast<float>(
+            std::max(
+                player->m_speedMultiplier,
+                0.5
+            )
         );
 
-        // Distância de reação ajustada pela velocidade.
         float reactionDistance =
             std::clamp(65.f * speed, 55.f, 180.f);
 
@@ -510,7 +505,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
             if (!obj || !obj->m_isActivated)
                 continue;
 
-            // Detecta perigos.
             if (obj->m_objectType != GameObjectType::Hazard)
                 continue;
 
@@ -519,16 +513,12 @@ class $modify(LunarPlayLayer, PlayLayer) {
             float distance =
                 hazardRect.getMinX() - playerRight;
 
-            // Perigo já passou.
             if (distance < -10.f)
                 continue;
 
-            // Fora do alcance de reação.
             if (distance > reactionDistance)
                 continue;
 
-            // Verifica se o obstáculo está na altura
-            // em que o jogador pode colidir.
             bool sameLane =
                 playerRect.getMinY() < hazardRect.getMaxY() &&
                 playerRect.getMaxY() > hazardRect.getMinY();
@@ -568,7 +558,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
             m_fields->autoJumpHeld = true;
         }
 
-        // Libera o botão quando sair do chão.
         if (!player->m_isOnGround &&
             m_fields->autoJumpHeld) {
 
@@ -576,7 +565,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
             m_fields->autoJumpHeld = false;
         }
 
-        // Libera quando não existe mais perigo.
         if (!danger && m_fields->autoJumpHeld) {
             player->releaseButton(PlayerButton::Jump);
             m_fields->autoJumpHeld = false;
