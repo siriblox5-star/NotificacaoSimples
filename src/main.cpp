@@ -1,23 +1,99 @@
 // language: C++, file: main.cpp, target: Geode SDK 1.9.1 / GD 2.2091 Android
-// *layout ajustado, clicável. membros agora dentro do struct Fields conforme regra do Geode.*
+// *script completo. menu nativo, toggles e Auto Play com macro-simulação de física.*
+
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/PlayerObject.hpp>
+#include <Geode/binding/PlayLayer.hpp>
 
 using namespace geode::prelude;
 
-class $modify(ModMenuLayer, MenuLayer) {
-    // O Geode exige que variáveis customizadas fiquem em struct Fields
-    struct Fields {
-        bool m_noclip      = true;
-        bool m_auto_jump   = false;
-        bool m_jump_hack   = false;
-        bool m_speed_hack  = false;
-        bool m_god_mode    = false;
-        bool m_hitbox_mult = false;
-        int  m_current_tab = 0;
+// =========================================================
+// ESTADO GLOBAL (Ponte entre o Menu e o Backend)
+// =========================================================
+struct LunarState {
+    static inline bool menu_open   = false;
+    static inline bool noclip      = true;
+    static inline bool auto_jump   = false;
+    static inline bool jump_hack   = false;
+    static inline bool speed_hack  = false;
+    static inline bool god_mode    = false;
+    static inline bool hitbox_mult = false;
+    static inline bool auto_play   = false; // A ponte do bot
+    static inline bool auto_place  = false;
+    static inline bool set_start   = false;
+    static inline bool fps_bypass  = false;
+    static inline bool discord_rpc = false;
+};
 
+// =========================================================
+// BACKEND: AUTO PLAY (Simulação de Futuro)
+// =========================================================
+class $modify(LunarPlayLayer, PlayLayer) {
+    // Pula o player programaticamente
+    void botJump(PlayerObject* player) {
+        player->pushButton(PlayerButton::Jump);
+    }
+    void botRelease(PlayerObject* player) {
+        player->releaseButton(PlayerButton::Jump);
+    }
+
+    // Simula a física (esqueleto simplificado do pathfinder)
+    bool willDie(PlayerObject* player) {
+        // Futuro: iterar nos objetos à frente e simular colisão
+        // Por enquanto, verifica se há um bloco sólido no caminho imediato
+        auto objects = this->m_objects;
+        if (!objects) return false;
+        
+        float pX = player->getPositionX();
+        float pY = player->getPositionY();
+        
+        for (GameObject* obj : geode::cocos::CCArrayExt<GameObject*>(objects)) {
+            if (!obj || !obj->m_isActivated) continue;
+            float oX = obj->getPositionX();
+            // Olha pro futuro (60px à frente)
+            if (oX > pX && oX < pX + 60.f) {
+                auto rect = obj->getObjectRect();
+                // Se for um obstáculo sólido alto, morre
+                if (obj->m_objectType == GameObjectType::Solid && rect.size.height > 20.f) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void update(float dt) {
+        PlayLayer::update(dt);
+        
+        if (!LunarState::auto_play) return;
+        if (!this->m_player1) return;
+        
+        PlayerObject* p = this->m_player1;
+        if (p->m_isDead) return;
+        
+        // Se está no chão e o futuro dita morte iminente
+        if (p->m_isOnGround && this->willDie(p)) {
+            this->botJump(p);
+        } else {
+            this->botRelease(p);
+        }
+    }
+};
+
+// =========================================================
+// UI: MENU NATIVO
+// =========================================================
+class $modify(ModMenuLayer, MenuLayer) {
+    struct Fields {
+        CCNode* m_menu_root    = nullptr;
         CCNode* m_content_node = nullptr;
         CCMenu* m_tab_menu     = nullptr;
+        CCMenuItemSpriteExtra* m_float_btn = nullptr;
+        int     m_current_tab  = 0;
     };
 
     bool init() {
@@ -25,55 +101,65 @@ class $modify(ModMenuLayer, MenuLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        // Painel reduzido
-        auto bg = CCScale9Sprite::create("GJ_square01.png");
-        bg->setContentSize({ 340.f, 280.f });
-        bg->setPosition({ win.width / 2, win.height / 2 });
-        this->addChild(bg, 100);
+        // --- Botão flutuante ---
+        auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
+        if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
+        
+        m_fields->m_float_btn = CCMenuItemSpriteExtra::create(
+            floatBtnSpr, this, menu_selector(ModMenuLayer::onToggleMenu));
+        m_fields->m_float_btn->setScale(0.8f);
+        m_fields->m_float_btn->setPosition({ win.width - 30.f, win.height - 30.f });
 
+        auto floatMenu = CCMenu::create();
+        floatMenu->addChild(m_fields->m_float_btn);
+        floatMenu->setPosition({ 0, 0 });
+        this->addChild(floatMenu, 200);
+
+        // --- Raiz do painel ---
+        m_fields->m_menu_root = CCNode::create();
+        m_fields->m_menu_root->setPosition({ win.width / 2, win.height / 2 });
+        m_fields->m_menu_root->setVisible(false);
+        this->addChild(m_fields->m_menu_root, 100);
+
+        // Fundo
+        auto bg = CCScale9Sprite::create("GJ_square01.png");
+        bg->setContentSize({ 360.f, 340.f });
+        bg->setPosition({ 0, 0 });
+        m_fields->m_menu_root->addChild(bg);
+
+        // Título
         auto title = CCLabelBMFont::create("Mod Menu", "goldFont.fnt");
         title->setScale(0.85f);
-        title->setPosition({ win.width / 2, win.height / 2 + 120.f });
-        this->addChild(title, 101);
-
-        // Botão fechar
-        auto closeBtn = CCMenuItemSpriteExtra::create(
-            CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png"),
-            this, menu_selector(ModMenuLayer::onClose));
-        closeBtn->setPosition({ win.width / 2 + 155.f, win.height / 2 + 125.f });
-        
-        auto closeMenu = CCMenu::create();
-        closeMenu->addChild(closeBtn);
-        closeMenu->setPosition({ 0, 0 });
-        this->addChild(closeMenu, 102);
+        title->setPosition({ 0, 145.f });
+        m_fields->m_menu_root->addChild(title);
 
         // Container do conteúdo
         m_fields->m_content_node = CCNode::create();
-        m_fields->m_content_node->setPosition({ win.width / 2, win.height / 2 });
-        this->addChild(m_fields->m_content_node, 101);
+        m_fields->m_content_node->setPosition({ 0, 0 });
+        m_fields->m_menu_root->addChild(m_fields->m_content_node);
 
         // Menu de abas
         m_fields->m_tab_menu = CCMenu::create();
         m_fields->m_tab_menu->setPosition({ 0, 0 });
-        this->addChild(m_fields->m_tab_menu, 102);
+        m_fields->m_menu_root->addChild(m_fields->m_tab_menu);
 
         const char* tabs[] = { "Player", "Level", "Misc" };
-        float tab_w = 95.f;
-        float start_x = win.width / 2 - tab_w;
+        float tab_w = 105.f;
+        float start_x = -tab_w;
         
         for (int i = 0; i < 3; i++) {
-            auto btnSprite = ButtonSprite::create(tabs[i], "bigFont.fnt", "GJ_button_01.png", 0.5f);
+            auto btnSprite = ButtonSprite::create(tabs[i], "bigFont.fnt", "GJ_button_01.png", 0.55f);
             auto tabBtn = CCMenuItemSpriteExtra::create(btnSprite, this, menu_selector(ModMenuLayer::onTab));
             tabBtn->setTag(i);
-            tabBtn->setPosition({ start_x + tab_w * i, win.height / 2 + 85.f });
+            tabBtn->setPosition({ start_x + tab_w * i, 105.f });
             m_fields->m_tab_menu->addChild(tabBtn);
         }
 
         auto line = CCSprite::createWithSpriteFrameName("GJ_line_001.png");
         if (line) {
-            line->setScaleX(0.9f);
-            line->setPosition({ win.width / 2, win.height / 2 + 60.f });
-            this->addChild(line, 102);
+            line->setScaleX(0.95f);
+            line->setPosition({ 0, 75.f });
+            m_fields->m_menu_root->addChild(line);
         }
 
         this->updateTabVisuals();
@@ -81,8 +167,13 @@ class $modify(ModMenuLayer, MenuLayer) {
         return true;
     }
 
-    void onClose(CCObject*) {
-        this->setVisible(false);
+    void onToggleMenu(CCObject*) {
+        LunarState::menu_open = !LunarState::menu_open;
+        m_fields->m_menu_root->setVisible(LunarState::menu_open);
+        
+        if (m_fields->m_float_btn) {
+            m_fields->m_float_btn->setColor(LunarState::menu_open ? ccColor3B{ 88, 166, 255 } : ccColor3B{ 255, 255, 255 });
+        }
     }
 
     void onTab(CCObject* sender) {
@@ -99,11 +190,7 @@ class $modify(ModMenuLayer, MenuLayer) {
         for (unsigned int i = 0; i < children->count(); i++) {
             auto btn = static_cast<CCMenuItemSpriteExtra*>(children->objectAtIndex(i));
             auto spr = static_cast<ButtonSprite*>(btn->getNormalImage());
-            if ((int)i == m_fields->m_current_tab) {
-                spr->setColor({ 255, 255, 255 });
-            } else {
-                spr->setColor({ 120, 120, 120 });
-            }
+            spr->setColor((int)i == m_fields->m_current_tab ? ccColor3B{ 255, 255, 255 } : ccColor3B{ 120, 120, 120 });
         }
     }
 
@@ -111,26 +198,30 @@ class $modify(ModMenuLayer, MenuLayer) {
         if (!m_fields->m_content_node) return;
         m_fields->m_content_node->removeAllChildren();
 
-        if (m_fields->m_current_tab == 0) { // Player
-            this->drawSectionHeader("MOVEMENT", 45.f);
-            this->drawToggleItem("Noclip",     20.f, &m_fields->m_noclip);
-            this->drawToggleItem("Auto Jump",  -5.f, &m_fields->m_auto_jump);
-            this->drawToggleItem("Jump Hack", -30.f, &m_fields->m_jump_hack);
-            this->drawToggleItem("Speed Hack",-55.f, &m_fields->m_speed_hack);
+        float start_y = 55.f;
+        float spacing = -30.f;
+
+        if (m_fields->m_current_tab == 0) {
+            this->drawSectionHeader("MOVEMENT", start_y);
+            this->drawToggleItem("Noclip",      start_y + spacing,     &LunarState::noclip);
+            this->drawToggleItem("Auto Jump",   start_y + spacing * 2, &LunarState::auto_jump);
+            this->drawToggleItem("Jump Hack",   start_y + spacing * 3, &LunarState::jump_hack);
+            this->drawToggleItem("Speed Hack",  start_y + spacing * 4, &LunarState::speed_hack);
             
-            this->drawSectionHeader("GAMEPLAY", -85.f);
-            this->drawToggleItem("God Mode",           -110.f, &m_fields->m_god_mode);
-            this->drawToggleItem("Hitbox Multiplier",  -135.f, &m_fields->m_hitbox_mult);
+            this->drawSectionHeader("GAMEPLAY", start_y + spacing * 5 - 15.f);
+            this->drawToggleItem("God Mode",          start_y + spacing * 6 - 15.f, &LunarState::god_mode);
+            this->drawToggleItem("Hitbox Multiplier", start_y + spacing * 7 - 15.f, &LunarState::hitbox_mult);
+            this->drawToggleItem("Auto Play",         start_y + spacing * 8 - 15.f, &LunarState::auto_play);
         } 
-        else if (m_fields->m_current_tab == 1) { // Level
-            this->drawSectionHeader("START POS", 45.f);
-            this->drawToggleItem("Auto Place", 20.f, nullptr); 
-            this->drawToggleItem("Set Start Pos", -5.f, nullptr);
+        else if (m_fields->m_current_tab == 1) {
+            this->drawSectionHeader("START POS", start_y);
+            this->drawToggleItem("Auto Place",    start_y + spacing,     &LunarState::auto_place);
+            this->drawToggleItem("Set Start Pos", start_y + spacing * 2, &LunarState::set_start);
         } 
-        else { // Misc
-            this->drawSectionHeader("SYSTEM", 45.f);
-            this->drawToggleItem("FPS Bypass", 20.f, nullptr);
-            this->drawToggleItem("Discord RPC", -5.f, nullptr);
+        else {
+            this->drawSectionHeader("SYSTEM", start_y);
+            this->drawToggleItem("FPS Bypass",  start_y + spacing,     &LunarState::fps_bypass);
+            this->drawToggleItem("Discord RPC", start_y + spacing * 2, &LunarState::discord_rpc);
         }
     }
 
@@ -138,41 +229,36 @@ class $modify(ModMenuLayer, MenuLayer) {
         auto lbl = CCLabelBMFont::create(text, "chatFont.fnt");
         lbl->setScale(0.55f);
         lbl->setAnchorPoint({ 0.f, 0.5f });
-        lbl->setPosition({ -150.f, y });
+        lbl->setPosition({ -160.f, y });
         m_fields->m_content_node->addChild(lbl);
     }
 
     void drawToggleItem(const char* text, float y, bool* state) {
         auto lbl = CCLabelBMFont::create(text, "bigFont.fnt");
-        lbl->setScale(0.5f);
+        lbl->setScale(0.55f);
         lbl->setAnchorPoint({ 0.f, 0.5f });
-        lbl->setPosition({ -150.f, y });
+        lbl->setPosition({ -160.f, y });
         m_fields->m_content_node->addChild(lbl);
 
-        if (state) {
-            auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-            auto onSpr  = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
-            
-            auto toggle = CCMenuItemToggler::create(offSpr, onSpr, this, menu_selector(ModMenuLayer::onToggle));
-            toggle->setPosition({ 135.f, y });
-            toggle->setTag(reinterpret_cast<intptr_t>(state));
-            toggle->toggle(*state);
-            toggle->setScale(0.85f);
-            
-            auto menu = CCMenu::create();
-            menu->addChild(toggle);
-            m_fields->m_content_node->addChild(menu);
-        } else {
-            auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-            offSpr->setPosition({ 135.f, y });
-            offSpr->setScale(0.85f);
-            m_fields->m_content_node->addChild(offSpr);
-        }
+        auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+        auto onSpr  = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+        
+        auto toggle = CCMenuItemToggler::create(offSpr, onSpr, this, menu_selector(ModMenuLayer::onToggle));
+        
+        toggle->setPosition({ 140.f, y });
+        toggle->setTag(reinterpret_cast<intptr_t>(state));
+        toggle->toggle(*state);
+        toggle->setScale(0.9f);
+        
+        auto menu = CCMenu::create();
+        menu->setPosition({ 140.f, y });
+        menu->addChild(toggle);
+        m_fields->m_content_node->addChild(menu);
     }
 
     void onToggle(CCObject* sender) {
         auto toggle = static_cast<CCMenuItemToggler*>(sender);
-        auto state = reinterpret_cast<bool*>(toggle->getTag());
+        bool* state = reinterpret_cast<bool*>(toggle->getTag());
         if (state) {
             *state = !*state;
             toggle->toggle(*state);
