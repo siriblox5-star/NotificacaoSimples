@@ -24,13 +24,9 @@ struct LunarState {
 };
 
 // =========================================================
-// AUTO PLAY (Seguro contra crash de nullptr)
+// AUTO PLAY (Seguro)
 // =========================================================
 class $modify(LunarPlayLayer, PlayLayer) {
-    struct Fields {
-        float m_original_speed = 1.0f;
-    };
-
     void botJump(PlayerObject* player) {
         if (player && !player->m_isDead) player->pushButton(PlayerButton::Jump);
     }
@@ -47,7 +43,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
         for (GameObject* obj : geode::cocos::CCArrayExt<GameObject*>(objects)) {
             if (!obj || !obj->m_isActivated) continue;
             float oX = obj->getPositionX();
-            // Aumentei a janela de visão de 60 para 90 pixels pra pular mais cedo
             if (oX > pX && oX < pX + 90.f) {
                 auto rect = obj->getObjectRect();
                 if (obj->m_objectType == GameObjectType::Solid && rect.size.height > 20.f) {
@@ -63,7 +58,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
         
         if (!LunarState::auto_play) return;
         
-        // Segurança: Só age se o nível tiver rodando e o player existir
         if (this->m_player1 && this->m_player1->m_isDead == false) {
             PlayerObject* p = this->m_player1;
             if (p->m_isOnGround && this->willDie(p)) {
@@ -76,18 +70,20 @@ class $modify(LunarPlayLayer, PlayLayer) {
 };
 
 // =========================================================
-// BOTÃO FLUTUANTE COM ARRASTO NATIVO DO GD
+// CAMADA INVISÍVEL ARRASTÁVEL
 // =========================================================
-// Em vez de um Delegate externo que crasha, sobrescrevemos o CCMenuItemSpriteExtra
-// diretamente e usamos as funções que a engine já usa pra mover os sliders.
-class DraggableBtn : public CCMenuItemSpriteExtra {
+// Herda de CCLayer para ter os eventos de toque nativos (ccTouchBegan, etc).
+// A CCLayer é invisível, e controla a posição do botão filho.
+class DragLayer : public cocos2d::CCLayer {
 public:
-    bool isDragging = false;
-    CCPoint dragOffset;
+    CCMenuItemSpriteExtra* m_btn = nullptr;
+    bool m_dragging = false;
+    CCPoint m_offset;
 
-    static DraggableBtn* create(CCNode* normalSprite, CCObject* target, SEL_MenuHandler selector) {
-        auto ret = new DraggableBtn();
-        if (ret && ret->init(normalSprite, nullptr, target, selector)) {
+    static DragLayer* create(CCMenuItemSpriteExtra* btn) {
+        auto ret = new DragLayer();
+        if (ret && ret->init()) {
+            ret->m_btn = btn;
             ret->autorelease();
             return ret;
         }
@@ -95,32 +91,48 @@ public:
         return nullptr;
     }
 
-    // Como o Geode 1.9.1 não expõe o ccTouchMoved diretamente pra classe CCMenuItemSpriteExtra,
-    // Nós usamos a classe base CCMenuItem que TÊM o método de toque nativo.
-    virtual bool ccTouchBegan(CCTouch* touch, CCEvent* event) {
-        if (!CCMenuItemSpriteExtra::ccTouchBegan(touch, event)) return false;
-        isDragging = false;
-        auto loc = touch->getLocation();
-        dragOffset = loc - this->getPosition(); // Posição relativa na tela
+    virtual bool init() {
+        if (!CCLayer::init()) return false;
+        this->setTouchEnabled(true);
+        this->setTouchMode(kCCTouchesOneByOne);
         return true;
     }
 
-    virtual void ccTouchMoved(CCTouch* touch, CCEvent* event) {
+    virtual bool ccTouchBegan(CCTouch* touch, CCEvent* event) {
+        if (!m_btn) return false;
         auto loc = touch->getLocation();
-        auto newPos = loc - dragOffset;
+        auto rect = m_btn->boundingBox();
         
-        if (ccpDistance(newPos, this->getPosition()) > 5.0f) {
-            isDragging = true;
-            this->setPosition(newPos);
+        if (rect.containsPoint(loc)) {
+            m_dragging = false;
+            m_offset = loc - m_btn->getPosition();
+            return true;
+        }
+        return false;
+    }
+
+    virtual void ccTouchMoved(CCTouch* touch, CCEvent* event) {
+        if (!m_btn) return;
+        auto loc = touch->getLocation();
+        auto newPos = loc - m_offset;
+        
+        if (ccpDistance(newPos, m_btn->getPosition()) > 5.0f) {
+            m_dragging = true;
+            m_btn->setPosition(newPos);
         }
     }
 
     virtual void ccTouchEnded(CCTouch* touch, CCEvent* event) {
-        if (!isDragging) {
-            // Se não arrastou, o clique normal funciona
-            CCMenuItemSpriteExtra::ccTouchEnded(touch, event);
+        if (!m_btn) return;
+        if (!m_dragging) {
+            // Repassa o clique pro botão original do menu
+            m_btn->activate();
         }
-        isDragging = false;
+        m_dragging = false;
+    }
+
+    virtual void ccTouchCancelled(CCTouch* touch, CCEvent* event) {
+        m_dragging = false;
     }
 };
 
@@ -129,7 +141,7 @@ class $modify(ModMenuLayer, MenuLayer) {
         CCNode* m_menu_root    = nullptr;
         CCNode* m_content_node = nullptr;
         CCMenu* m_tab_menu     = nullptr;
-        DraggableBtn* m_float_btn = nullptr;
+        CCMenuItemSpriteExtra* m_float_btn = nullptr;
         CCMenu* m_float_menu   = nullptr;
         int     m_current_tab  = 0;
     };
@@ -139,12 +151,12 @@ class $modify(ModMenuLayer, MenuLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        // --- Botão flutuante ---
+        // --- Botão flutuante (sem ação nativa de clique, será controlado pela DragLayer) ---
         auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
         if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
         
-        m_fields->m_float_btn = DraggableBtn::create(
-            floatBtnSpr, this, menu_selector(ModMenuLayer::onToggleMenu));
+        m_fields->m_float_btn = CCMenuItemSpriteExtra::create(
+            floatBtnSpr, this, nullptr); // target nullptr pra não duplicar clique
         m_fields->m_float_btn->setScale(0.8f);
         m_fields->m_float_btn->setPosition({ win.width - 30.f, win.height - 30.f });
 
@@ -152,6 +164,10 @@ class $modify(ModMenuLayer, MenuLayer) {
         m_fields->m_float_menu->addChild(m_fields->m_float_btn);
         m_fields->m_float_menu->setPosition({ 0, 0 });
         this->addChild(m_fields->m_float_menu, 200);
+
+        // Adiciona a camada invisível que intercepta o toque
+        auto dragLayer = DragLayer::create(m_fields->m_float_btn);
+        this->addChild(dragLayer, 201); // Z-order acima do botão
 
         // --- Raiz do painel ---
         m_fields->m_menu_root = CCNode::create();
