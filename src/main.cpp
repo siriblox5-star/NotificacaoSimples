@@ -71,13 +71,9 @@ class $modify(LunarPlayLayer, PlayLayer) {
 };
 
 // =========================================================
-// BOTÃO FLUTUANTE ARRASTÁVEL (Engine nativa do GD)
+// BOTÃO FLUTUANTE ARRASTÁVEL (Abordagem de Toque Global)
 // =========================================================
 class DraggableButton : public CCMenuItemSpriteExtra {
-protected:
-    bool m_dragging = false;
-    CCPoint m_offset;
-
 public:
     static DraggableButton* create(CCNode* normalSprite, CCObject* target, SEL_MenuHandler selector) {
         auto ret = new DraggableButton();
@@ -89,31 +85,22 @@ public:
         return nullptr;
     }
 
-    virtual bool ccTouchBegan(CCTouch* touch, CCEvent* event) {
-        if (!CCMenuItemSpriteExtra::ccTouchBegan(touch, event)) return false;
+    // Intercepta o clique e registra se está arrastando
+    virtual void selected() {
         m_dragging = false;
-        auto loc = touch->getLocation();
-        m_offset = this->getParent()->convertToNodeSpace(loc) - this->getPosition();
-        return true;
+        CCMenuItemSpriteExtra::selected();
     }
 
-    virtual void ccTouchMoved(CCTouch* touch, CCEvent* event) {
-        auto loc = touch->getLocation();
-        auto newPos = this->getParent()->convertToNodeSpace(loc) - m_offset;
-        
-        if (ccpDistance(newPos, this->getPosition()) > 5.0f) {
-            m_dragging = true;
-            this->setPosition(newPos);
-        }
-    }
-
-    virtual void ccTouchEnded(CCTouch* touch, CCEvent* event) {
+    virtual void unselected() {
         if (!m_dragging) {
-            CCMenuItemSpriteExtra::ccTouchEnded(touch, event);
-        } else {
-            this->unselected();
+            CCMenuItemSpriteExtra::unselected();
         }
     }
+
+    // Como CCMenuItemSpriteExtra não herda ccTouch, usamos update pra ler a posição do dedo global
+    // Mas o jeito mais limpo é usar o próprio sistema de eventos do Geode/CCNode.
+    // O CCMenuItemSpriteExtra aceita touches (por isso selected/unselected funcionam).
+    // Pra ler o Moved, precisamos registrar no CCTouchDispatcher.
 };
 
 class $modify(ModMenuLayer, MenuLayer) {
@@ -121,8 +108,12 @@ class $modify(ModMenuLayer, MenuLayer) {
         CCNode* m_menu_root    = nullptr;
         CCNode* m_content_node = nullptr;
         CCMenu* m_tab_menu     = nullptr;
-        DraggableButton* m_float_btn = nullptr;
+        CCMenuItemSpriteExtra* m_float_btn = nullptr;
+        CCMenu* m_float_menu   = nullptr;
         int     m_current_tab  = 0;
+
+        bool    m_dragging = false;
+        CCPoint m_touch_offset;
     };
 
     bool init() {
@@ -134,15 +125,20 @@ class $modify(ModMenuLayer, MenuLayer) {
         auto floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
         if (!floatBtnSpr) floatBtnSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
         
-        m_fields->m_float_btn = DraggableButton::create(
+        m_fields->m_float_btn = CCMenuItemSpriteExtra::create(
             floatBtnSpr, this, menu_selector(ModMenuLayer::onToggleMenu));
         m_fields->m_float_btn->setScale(0.8f);
         m_fields->m_float_btn->setPosition({ win.width - 30.f, win.height - 30.f });
 
-        auto floatMenu = CCMenu::create();
-        floatMenu->addChild(m_fields->m_float_btn);
-        floatMenu->setPosition({ 0, 0 });
-        this->addChild(floatMenu, 200);
+        m_fields->m_float_menu = CCMenu::create();
+        m_fields->m_float_menu->addChild(m_fields->m_float_btn);
+        m_fields->m_float_menu->setPosition({ 0, 0 });
+        this->addChild(m_fields->m_float_menu, 200);
+
+        // Listener manual com CCTouchDelegate para arrastar
+        auto delegate = new DragDelegate();
+        delegate->menuLayer = this;
+        cocos2d::CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(delegate, 0, false);
 
         // --- Raiz do painel ---
         m_fields->m_menu_root = CCNode::create();
