@@ -1,4 +1,4 @@
-// Lunar Menu (básico) - Geode 6.0.0 / GD 2.2091
+// Lunar Menu - Geode 6.0.0 / GD 2.2091
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -12,47 +12,67 @@ using namespace geode::prelude;
 static bool  g_noclip = false;
 static float g_speed  = 1.0f;
 
+class LunarPopup;
+static LunarPopup* g_openPopup = nullptr;
+
 // ---------------- MENU ----------------
 class LunarPopup : public Popup {
 protected:
     CCLabelBMFont* m_speedLabel = nullptr;
 
     bool setupMenu() {
-        if (!Popup::init(300.f, 200.f)) return false;
+        if (!Popup::init(320.f, 225.f)) return false;
         this->setTitle("Lunar Menu");
+
+        // Parágrafo descritivo
+        auto paragraph = CCLabelBMFont::create(
+            "Configure as opcoes abaixo para testar\nfases e treinar sua gameplay.",
+            "chatFont.fnt"
+        );
+        paragraph->setScale(0.75f);
+        paragraph->setAlignment(kCCTextAlignmentCenter);
+        paragraph->setPosition({ 160.f, 168.f });
+        m_mainLayer->addChild(paragraph);
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
         m_mainLayer->addChild(menu);
 
         // Noclip
-        this->addText("Noclip", { 90.f, 130.f });
+        this->addText("Noclip", { 95.f, 125.f });
         auto toggle = CCMenuItemToggler::createWithStandardSprites(
             this, menu_selector(LunarPopup::onNoclip), 0.8f);
-        toggle->setPosition({ 210.f, 130.f });
+        toggle->setPosition({ 225.f, 125.f });
         toggle->toggle(g_noclip);
         menu->addChild(toggle);
 
         // Velocidade
-        this->addText("Velocidade", { 150.f, 90.f });
+        this->addText("Velocidade", { 160.f, 85.f });
 
         auto minus = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("-"), this, menu_selector(LunarPopup::onMinus));
-        minus->setPosition({ 80.f, 50.f });
+        minus->setPosition({ 85.f, 45.f });
         menu->addChild(minus);
 
         auto plus = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("+"), this, menu_selector(LunarPopup::onPlus));
-        plus->setPosition({ 220.f, 50.f });
+        plus->setPosition({ 235.f, 45.f });
         menu->addChild(plus);
 
         m_speedLabel = CCLabelBMFont::create("", "bigFont.fnt");
         m_speedLabel->setScale(0.6f);
-        m_speedLabel->setPosition({ 150.f, 50.f });
+        m_speedLabel->setPosition({ 160.f, 45.f });
         m_mainLayer->addChild(m_speedLabel);
         this->updateSpeed();
 
         return true;
+    }
+
+    void onExit() override {
+        if (g_openPopup == this) {
+            g_openPopup = nullptr;
+        }
+        Popup::onExit();
     }
 
     void addText(const char* text, CCPoint pos) {
@@ -91,19 +111,31 @@ public:
         delete popup;
         return nullptr;
     }
+
+    static void toggleOpen() {
+        if (g_openPopup) {
+            auto popup = g_openPopup;
+            g_openPopup = nullptr;
+            popup->removeFromParent();
+            return;
+        }
+        if (auto popup = LunarPopup::create()) {
+            g_openPopup = popup;
+            popup->show();
+        }
+    }
 };
 
 // ---------------- NOCLIP ----------------
-class $modify(PlayLayer) {
+class $modify(LunarPlayLayer, PlayLayer) {
     void destroyPlayer(PlayerObject* player, GameObject* object) {
-        // o espinho de anticheat do jogo precisa passar normalmente
         if (g_noclip && object != m_anticheatSpike) return;
         PlayLayer::destroyPlayer(player, object);
     }
 };
 
 // ---------------- SPEEDHACK (só dentro da fase) ----------------
-class $modify(CCScheduler) {
+class $modify(LunarScheduler, CCScheduler) {
     void update(float dt) {
         if (PlayLayer::get()) dt *= g_speed;
         CCScheduler::update(dt);
@@ -119,6 +151,7 @@ class $modify(LunarMenuLayer, MenuLayer) {
             auto btn = CCMenuItemSpriteExtra::create(
                 ButtonSprite::create("Lunar"), this,
                 menu_selector(LunarMenuLayer::onLunar));
+            btn->setID("lunar-menu-btn"_spr);
             menu->addChild(btn);
             menu->updateLayout();
         }
@@ -126,11 +159,11 @@ class $modify(LunarMenuLayer, MenuLayer) {
     }
 
     void onLunar(CCObject*) {
-        if (auto popup = LunarPopup::create()) popup->show();
+        LunarPopup::toggleOpen();
     }
 };
 
-// ---------------- BOTÃO NO PAUSE ----------------
+// ---------------- BOTÃO NO PAUSE (ABRE E FECHA) ----------------
 class $modify(LunarPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
@@ -140,12 +173,13 @@ class $modify(LunarPauseLayer, PauseLayer) {
             spr->setScale(0.6f);
             auto btn = CCMenuItemSpriteExtra::create(
                 spr, this, menu_selector(LunarPauseLayer::onLunar));
+            btn->setID("lunar-pause-btn"_spr);
             menu->addChild(btn);
             menu->updateLayout();
         }
     }
 
     void onLunar(CCObject*) {
-        if (auto popup = LunarPopup::create()) popup->show();
+        LunarPopup::toggleOpen();
     }
 };
