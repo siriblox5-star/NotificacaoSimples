@@ -26,7 +26,7 @@ static constexpr ccColor3B GD_NATIVE_COLOR = {
 };
 
 // ==========================================
-// TOGGLE STORAGE
+// SAVE SYSTEM
 // ==========================================
 
 static std::unordered_map<std::string, bool>& sessionToggleMap() {
@@ -38,11 +38,13 @@ static bool getToggleState(const char* key) {
     auto& map = sessionToggleMap();
 
     auto it = map.find(key);
+
     if (it != map.end()) {
         return it->second;
     }
 
     bool value = Mod::get()->getSavedValue<bool>(key, false);
+
     map.emplace(key, value);
 
     return value;
@@ -50,6 +52,8 @@ static bool getToggleState(const char* key) {
 
 static void setToggleState(const char* key, bool value) {
     sessionToggleMap()[key] = value;
+
+    // Save true or false permanently.
     Mod::get()->setSavedValue<bool>(key, value);
 }
 
@@ -365,8 +369,6 @@ protected:
 
             float centerX = SIDE_X + SIDE_W / 2.f;
 
-            // TAB BORDER
-
             auto border = CCScale9Sprite::create(
                 "square02_001.png"
             );
@@ -385,8 +387,6 @@ protected:
                 m_tabBorders[i] = border;
             }
 
-            // TAB BACKGROUND
-
             auto bg = CCScale9Sprite::create(
                 "square02_001.png"
             );
@@ -404,8 +404,6 @@ protected:
                 m_mainLayer->addChild(bg, 3);
                 m_tabBgs[i] = bg;
             }
-
-            // TAB CLICK AREA
 
             auto hitLayer = CCNode::create();
 
@@ -426,8 +424,6 @@ protected:
                 tabMenu->addChild(btn);
             }
 
-            // TAB LABEL
-
             auto lbl = CCLabelBMFont::create(
                 m_tabNames[i],
                 "bigFont.fnt"
@@ -443,8 +439,6 @@ protected:
 
                 m_mainLayer->addChild(lbl, 5);
             }
-
-            // TAB PAGE
 
             auto page = CCNode::create();
 
@@ -719,7 +713,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
             return;
         }
 
-        // Release jump for player 1.
         this->handleButton(false, 1, true);
 
         m_fields->holdingJump = false;
@@ -730,7 +723,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
 
     void pressBotInput(float holdDuration) {
         if (!m_fields->holdingJump) {
-            // Press jump for player 1.
             this->handleButton(true, 1, true);
 
             m_fields->holdingJump = true;
@@ -800,8 +792,6 @@ class $modify(LunarPlayLayer, PlayLayer) {
             }
         }
 
-        // HAZARD
-
         if (
             hazardAhead &&
             nearestHazardDx <= 46.f &&
@@ -810,16 +800,12 @@ class $modify(LunarPlayLayer, PlayLayer) {
             return true;
         }
 
-        // STEP
-
         if (
             stepUpAhead &&
             (onGround || p1->m_yVelocity <= 1.5f)
         ) {
             return true;
         }
-
-        // LEDGE
 
         if (onGround && !floorAhead && pPos.y > 25.f) {
             return true;
