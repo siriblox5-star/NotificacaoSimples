@@ -1,6 +1,4 @@
 // language: C++, file: main.cpp, target: Geode 1.9.1 mobile / 6.0.0 PC, GD 2.2091
-// *sem TabBase — tabs implementadas com CCMenuItemToggler puro*
-
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
@@ -21,7 +19,7 @@ struct MenuState {
 };
 static MenuState g_state;
 
-// ---- SlideToggle ----
+// ---- SlideToggle corrigido: init com 4 args ----
 class SlideToggle : public CCMenuItemToggler {
 public:
     static SlideToggle* create(bool on, CCObject* target, SEL_MenuHandler sel) {
@@ -30,8 +28,12 @@ public:
         delete ret; return nullptr;
     }
     bool init(bool on, CCObject* target, SEL_MenuHandler sel) {
-        if (!CCMenuItemToggler::init(on, target, sel)) return false;
-        if (auto knob = this->m_onButton) knob->setPosition({ on ? 30.0f : 2.0f, 0.0f });
+        auto off_spr = extension::CCScale9Sprite::create("GJ_square01.png");
+        off_spr->setContentSize({ 60, 26 });
+        auto on_spr = extension::CCScale9Sprite::create("GJ_square02.png");
+        on_spr->setContentSize({ 60, 26 });
+        if (!CCMenuItemToggler::init(off_spr, on_spr, target, sel)) return false;
+        if (this->m_onButton) this->m_onButton->setPosition({ on ? 30.0f : 2.0f, 0.0f });
         return true;
     }
     void toggle(bool on) {
@@ -43,8 +45,8 @@ public:
     }
 };
 
-// ---- Dropdown ----
-class Dropdown : public CCMenu {
+// ---- MenuDropdown (nome trocado pra evitar colisão com Geode::Dropdown) ----
+class MenuDropdown : public CCMenu {
 public:
     std::vector<std::string> options;
     std::function<void(int)> on_select;
@@ -52,8 +54,8 @@ public:
     CCLabelBMFont* label = nullptr;
     CCMenu* list_menu = nullptr;
 
-    static Dropdown* create(const std::vector<std::string>& opts, std::function<void(int)> cb, int def = 0) {
-        auto ret = new Dropdown();
+    static MenuDropdown* create(const std::vector<std::string>& opts, std::function<void(int)> cb, int def = 0) {
+        auto ret = new MenuDropdown();
         if (ret->init(opts, std::move(cb), def)) { ret->autorelease(); return ret; }
         delete ret; return nullptr;
     }
@@ -66,7 +68,7 @@ public:
         label->setScale(0.55f); label->setPosition({ -15, 0 }); this->addChild(label);
         auto arrow = CCSprite::createWithSpriteFrameName("GJ_arrow_03_001.png");
         arrow->setScale(0.4f); arrow->setPosition({ 85, 0 }); this->addChild(arrow);
-        auto btn = CCMenuItemSpriteExtra::create(bg, nullptr, this, menu_selector(Dropdown::onClick));
+        auto btn = CCMenuItemSpriteExtra::create(bg, nullptr, this, menu_selector(MenuDropdown::onClick));
         btn->setPosition({ 0, 0 }); this->addChild(btn);
         return true;
     }
@@ -79,7 +81,7 @@ public:
             bg->setContentSize({ 220, 40 });
             auto lbl = CCLabelBMFont::create(options[i].c_str(), "bigFont.fnt");
             lbl->setScale(0.5f); lbl->setPosition({ -20, 0 }); bg->addChild(lbl);
-            auto item = CCMenuItemSpriteExtra::create(bg, nullptr, this, menu_selector(Dropdown::onSelect));
+            auto item = CCMenuItemSpriteExtra::create(bg, nullptr, this, menu_selector(MenuDropdown::onSelect));
             item->setTag((int)i); item->setPosition({ 0, y }); list_menu->addChild(item); y -= 44.0f;
         }
     }
@@ -111,7 +113,6 @@ class $modify(MyPauseLayer, PauseLayer) {
         auto title = CCLabelBMFont::create("MOD MENU", "goldFont.fnt");
         title->setScale(0.8f); title->setPosition({ 250, 370 }); panel->addChild(title);
 
-        // tab buttons (3 togglers lado a lado, sem TabBase)
         auto tab_menu = CCMenu::create();
         tab_menu->setPosition({ 250, 330 });
         panel->addChild(tab_menu);
@@ -141,13 +142,11 @@ class $modify(MyPauseLayer, PauseLayer) {
         b2->setPosition({ 120, 0 });
         this->m_fields->tab_buttons = { b0, b1, b2 };
 
-        // tab container
         auto container = CCLayer::create();
         container->setPosition({ 250, 200 });
         panel->addChild(container);
         this->m_fields->tab_container = container;
 
-        // builders
         this->m_fields->tab_builders = {
             []() -> CCNode* {
                 auto l = CCLayer::create();
@@ -169,7 +168,7 @@ class $modify(MyPauseLayer, PauseLayer) {
                 auto l = CCLayer::create();
                 auto lbl = CCLabelBMFont::create("Gamemode", "bigFont.fnt");
                 lbl->setScale(0.55f); lbl->setPosition({ -100, 60 }); l->addChild(lbl);
-                auto dd = Dropdown::create(
+                auto dd = MenuDropdown::create(
                     { "Cube", "Ship", "Ball", "UFO", "Wave", "Robot", "Spider" },
                     [](int idx) { g_state.gamemode_id = idx; },
                     g_state.gamemode_id
@@ -179,7 +178,7 @@ class $modify(MyPauseLayer, PauseLayer) {
             },
             []() -> CCNode* {
                 auto l = CCLayer::create();
-                auto lbl = CCLabelBMFont::create("Unlock All", "bigFont.fnt");
+                auto lbl = CCLabelBMFont::create("Unlock All (TODO)", "bigFont.fnt");
                 lbl->setScale(0.55f); lbl->setPosition({ -60, 60 }); l->addChild(lbl);
                 auto t = SlideToggle::create(g_state.unlock_all, nullptr, nullptr);
                 t->setPosition({ 100, 60 }); l->addChild(t);
@@ -191,14 +190,13 @@ class $modify(MyPauseLayer, PauseLayer) {
     }
 
     void showTab(int idx) {
-        auto f = this->m_fields;
-        if (f->current == idx) return;
-        f->tab_container->removeAllChildren();
-        if (idx >= 0 && idx < (int)f->tab_builders.size()) {
-            f->tab_container->addChild(f->tab_builders[idx]());
-            f->current = idx;
-            for (size_t i = 0; i < f->tab_buttons.size(); i++)
-                f->tab_buttons[i]->toggle((int)i == idx);
+        if (this->m_fields->current == idx) return;
+        this->m_fields->tab_container->removeAllChildren();
+        if (idx >= 0 && idx < (int)this->m_fields->tab_builders.size()) {
+            this->m_fields->tab_container->addChild(this->m_fields->tab_builders[idx]());
+            this->m_fields->current = idx;
+            for (size_t i = 0; i < this->m_fields->tab_buttons.size(); i++)
+                this->m_fields->tab_buttons[i]->toggle((int)i == idx);
         }
     }
     void onTab(CCObject* sender) { showTab(static_cast<CCMenuItem*>(sender)->getTag()); }
@@ -222,7 +220,10 @@ class $modify(MyPlayerObject, PlayerObject) {
 class $modify(MyGameManager, GameManager) {
     void checkUnlockAll() {
         if (!g_state.unlock_all) return;
-        for (int i = 0; i < 7; i++) this->m_unlockedIcons[i] = 0xFFFFFFFF;
-        this->save();
+        // TODO: m_unlockedIcons não está exposto no binding 2.2091.
+        // Usa os métodos setPlayerFrame/setPlayerShip etc. em loop, ou
+        // escreve direto no offset do GameManager via memory patch.
+        // Por agora, só salva o estado.
+        this->save(false); // async = false
     }
 };
