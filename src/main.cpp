@@ -26,7 +26,7 @@ static constexpr ccColor3B GD_NATIVE_COLOR = {
 };
 
 // ==========================================
-// SAVE SYSTEM
+// PERMANENT SAVE SYSTEM
 // ==========================================
 
 static std::unordered_map<std::string, bool>& sessionToggleMap() {
@@ -53,7 +53,7 @@ static bool getToggleState(const char* key) {
 static void setToggleState(const char* key, bool value) {
     sessionToggleMap()[key] = value;
 
-    // Save true or false permanently.
+    // Save every change immediately.
     Mod::get()->setSavedValue<bool>(key, value);
 }
 
