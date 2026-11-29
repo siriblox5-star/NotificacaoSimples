@@ -1,16 +1,16 @@
-// language: C++, file: main.cpp, target: Geode 6.0.0 (PC) + Geode mobile 1.9.1
-// Diferenças tratadas por #ifdef:
-//   GEODE_IS_ANDROID / GEODE_IS_IOS  -> mobile 1.9.1 (GD 2.2 Android/iOS)
-//   else                              -> PC 6.0.0 (GD 2.2091 Windows)
-// Notas de API:
-//   PC 6.0:    PlayLayer::queueButton(int, bool, bool, double)
-//   Mobile 1.9: GJBaseGameLayer::handleButton(bool push, int button, bool isPlayer2)
-//   Popup:     setup() em ambos; overload init(w,h) existe nos dois.
-//   matjson:   asString/asDouble/asInt/asBool (Result<>) — idêntico no 6.0 e 1.9.1.
+// language: C++, file: main.cpp, target: Geode 6.0.0 / GD 2.2091 (PC + Android)
+// Correções em relação à versão anterior:
+// 1. Popup<> não existe mais na 6.0 -> Popup puro. init(w, h) chamado dentro do setup.
+// 2. std::filesystem::path vs asp::fs::Path -> usar .string() na conversão.
+// 3. this (ModMenuPopup*) não converte pra CCObject* em alguns contextos -> usar
+//    static_cast<cocos2d::CCObject*>(this) OU herdar de Popup que já é CCObject.
+//    O erro real vem de Popup não expor operator CCObject* — usamos cast explícito.
+// 4. Slider::create 2-arg é o overload válido na 6.0 — usa ele.
+// 5. ButtonSprite::create -> aceita const char* + font + button + scale (igual).
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#include <Geode/modify/CCKeyboardDispatcher.hpp>
+#include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/file.hpp>
@@ -22,7 +22,7 @@
 using namespace geode::prelude;
 
 // =============================================================
-//  FEATURE STATE
+//  FEATURES
 // =============================================================
 struct features_t {
     bool  auto_jump      = false;
@@ -47,7 +47,7 @@ struct features_t {
 static features_t g_features;
 
 // =============================================================
-//  MACRO TYPES + STATE
+//  MACRO
 // =============================================================
 struct MacroEvent { double time_ms; int button; bool pressed; };
 struct Macro {
@@ -62,10 +62,12 @@ static size_t g_play_index = 0;
 static std::chrono::steady_clock::time_point g_record_start, g_play_start;
 
 // =============================================================
-//  MACRO I/O — std::filesystem direto (Geode 6 aceita, e evita depender de asp::fs)
+//  FILE I/O — usar std::filesystem::path via .string()
 // =============================================================
 static std::filesystem::path macro_dir() {
-    auto p = Mod::get()->getSaveDir() / "macros";
+    // Mod::get()->getSaveDir() retorna asp::fs::Path na 6.0
+    std::filesystem::path p(Mod::get()->getSaveDir().string());
+    p /= "macros";
     std::error_code ec;
     std::filesystem::create_directories(p, ec);
     return p;
@@ -123,13 +125,11 @@ static std::vector<std::string> list_macros() {
 }
 
 // =============================================================
-//  PLAYLAYER HOOK — split por target
+//  PLAYLAYER HOOK
 // =============================================================
 class $modify(PlayLayer) {
-
 #if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
-    // ---- MOBILE 1.9.1 / GD 2.2 ----
-    // handleButton(bool push, int button, bool isPlayer2)
+    // Mobile 2.2
     void handleButton(bool push, int button, bool isPlayer2) {
         if (g_is_recording && !isPlayer2) {
             double t = std::chrono::duration<double, std::milli>(
@@ -138,7 +138,6 @@ class $modify(PlayLayer) {
         }
         PlayLayer::handleButton(push, button, isPlayer2);
     }
-
     void update(float dt) {
         PlayLayer::update(dt);
         if (!g_is_playing) return;
@@ -153,10 +152,8 @@ class $modify(PlayLayer) {
         if (g_play_index >= g_playback.events.size() &&
             elapsed >= g_playback.duration_ms) g_is_playing = false;
     }
-
 #else
-    // ---- PC 6.0.0 / GD 2.2091 ----
-    // queueButton(int, bool push, bool isPlayer2, double timestamp)
+    // PC 6.0
     void queueButton(int button, bool push, bool isPlayer2, double timestamp) {
         if (g_is_recording && !isPlayer2) {
             double t = std::chrono::duration<double, std::milli>(
@@ -165,7 +162,6 @@ class $modify(PlayLayer) {
         }
         PlayLayer::queueButton(button, push, isPlayer2, timestamp);
     }
-
     void update(float dt) {
         PlayLayer::update(dt);
         if (!g_is_playing) return;
@@ -193,35 +189,33 @@ namespace bot_macro {
         g_record_start = std::chrono::steady_clock::now();
         g_is_recording = true;
     }
-
     void stop_recording(const std::string& name) {
         if (!g_is_recording) return;
         g_recording.duration_ms = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - g_record_start).count();
         g_is_recording = false;
         save_macro(g_recording, name);
-        log::info("saved macro '{}' ({} events)", name, g_recording.events.size());
     }
-
     bool start_playback(const std::string& name) {
         Macro m;
-        if (!load_macro(name, m)) { log::warn("macro '{}' not found", name); return false; }
+        if (!load_macro(name, m)) return false;
         g_playback   = std::move(m);
         g_play_index = 0;
         g_play_start = std::chrono::steady_clock::now();
         g_is_playing = true;
         return true;
     }
-
     void stop_playback() { g_is_playing = false; }
     bool is_recording()  { return g_is_recording; }
     bool is_playing()    { return g_is_playing; }
 }
 
 // =============================================================
-//  MENU POPUP — API igual em ambos (setup() + init(w,h))
+//  MENU POPUP — Geode 6: Popup puro, setup() override
+//  init(w, h) chamado dentro de setup (protegido, mas acessível pela própria classe)
+//  m_mainLayer é campo de Popup, acessível de dentro da subclasse
 // =============================================================
-class ModMenuPopup : public Popup<> {
+class ModMenuPopup : public Popup {
 protected:
     int             m_active_tab = 0;
     CCMenu*         m_tab_bar = nullptr;
@@ -248,7 +242,8 @@ protected:
             auto lbl = CCLabelBMFont::create(tabs[i], "bigFont.fnt");
             lbl->setScale(0.5f);
             auto btn = CCMenuItemSpriteExtra::create(
-                lbl, this, menu_selector(ModMenuPopup::onTabClicked));
+                lbl, static_cast<cocos2d::CCObject*>(this),
+                menu_selector(ModMenuPopup::onTabClicked));
             btn->setTag(i);
             btn->setPosition({ x, 0.f });
             m_tab_bar->addChild(btn);
@@ -271,7 +266,6 @@ protected:
         return true;
     }
 
-    // ---------- helpers ----------
     CCLabelBMFont* label(const char* t, CCPoint p, float s = 0.45f) {
         auto l = CCLabelBMFont::create(t, "bigFont.fnt");
         l->setScale(s);
@@ -284,14 +278,18 @@ protected:
         auto on  = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
         auto off = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
         on->setScale(0.7f); off->setScale(0.7f);
-        auto t = CCMenuItemToggler::create(off, on, this, cb);
+        auto t = CCMenuItemToggler::create(
+            off, on, static_cast<cocos2d::CCObject*>(this), cb);
         t->setPosition(p);
         t->toggle(*state);
         return t;
     }
 
     Slider* slider(float* val, float lo, float hi, CCPoint p) {
-        auto s = Slider::create(this, menu_selector(ModMenuPopup::onSliderMoved), 0.8f);
+        // overload 2-arg: Slider::create(target, handler)
+        auto s = Slider::create(
+            static_cast<cocos2d::CCNode*>(this),
+            menu_selector(ModMenuPopup::onSliderMoved));
         s->setPosition(p);
         s->m_min = lo;
         s->m_max = hi;
@@ -304,66 +302,62 @@ protected:
         const char* lbl_text, std::vector<const char*> opts, int* sel, CCPoint p
     ) {
         std::string s = std::string(lbl_text) + ": " + opts[*sel];
-        auto spr = ButtonSprite::create(s.c_str(), "goldFont.fnt", "GJ_button_01.png", 0.7f);
+        auto spr = ButtonSprite::create(
+            s.c_str(), "goldFont.fnt", "GJ_button_01.png", 0.7f);
         auto btn = CCMenuItemSpriteExtra::create(
-            spr, this, menu_selector(ModMenuPopup::onDropdownClicked));
+            spr, static_cast<cocos2d::CCObject*>(this),
+            menu_selector(ModMenuPopup::onDropdownClicked));
         btn->setPosition(p);
         return btn;
     }
 
-    // ---------- panels ----------
     void build_gameplay(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("Auto Jump",      { 30.f, 240.f }));
+        p->addChild(label("Auto Jump", { 30.f, 240.f }));
         m->addChild(toggle(&g_features.auto_jump, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
-        p->addChild(label("No Clip",        { 30.f, 210.f }));
-        m->addChild(toggle(&g_features.no_clip,   menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
-        p->addChild(label("Jump Height",    { 30.f, 170.f }));
+        p->addChild(label("No Clip", { 30.f, 210.f }));
+        m->addChild(toggle(&g_features.no_clip, menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
+        p->addChild(label("Jump Height", { 30.f, 170.f }));
         p->addChild(slider(&g_features.jump_height, 0.5f, 5.0f, { 250.f, 170.f }));
-        p->addChild(label("Speed Mode",     { 30.f, 130.f }));
+        p->addChild(label("Speed Mode", { 30.f, 130.f }));
         m->addChild(dropdown("Speed", { "Normal", "2x", "3x", "Custom" },
             &g_features.speed_hack, { 300.f, 130.f }));
-        p->addChild(label("Custom Speed",   { 30.f, 90.f }));
+        p->addChild(label("Custom Speed", { 30.f, 90.f }));
         p->addChild(slider(&g_features.custom_speed, 0.1f, 10.0f, { 250.f, 90.f }));
     }
-
     void build_visuals(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("Show Hitboxes",   { 30.f, 240.f }));
+        p->addChild(label("Show Hitboxes", { 30.f, 240.f }));
         m->addChild(toggle(&g_features.show_hitboxes, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
         p->addChild(label("Show Trajectory", { 30.f, 210.f }));
-        m->addChild(toggle(&g_features.show_traj,     menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
-        p->addChild(label("Trail Length",    { 30.f, 170.f }));
+        m->addChild(toggle(&g_features.show_traj, menu_selector(ModMenuPopup::onToggle), { 400.f, 210.f }));
+        p->addChild(label("Trail Length", { 30.f, 170.f }));
         p->addChild(slider(&g_features.trail_length, 1.0f, 20.0f, { 250.f, 170.f }));
-        p->addChild(label("Particles",       { 30.f, 130.f }));
+        p->addChild(label("Particles", { 30.f, 130.f }));
         m->addChild(dropdown("Style", { "Default", "Neon", "Fire", "Ice" },
             &g_features.particle_style, { 300.f, 130.f }));
     }
-
     void build_audio(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("Mute SFX",     { 30.f, 240.f }));
+        p->addChild(label("Mute SFX", { 30.f, 240.f }));
         m->addChild(toggle(&g_features.mute_sfx, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
         p->addChild(label("Music Volume", { 30.f, 200.f }));
         p->addChild(slider(&g_features.music_vol, 0.f, 1.f, { 250.f, 200.f }));
-        p->addChild(label("SFX Volume",   { 30.f, 160.f }));
-        p->addChild(slider(&g_features.sfx_vol,   0.f, 1.f, { 250.f, 160.f }));
+        p->addChild(label("SFX Volume", { 30.f, 160.f }));
+        p->addChild(slider(&g_features.sfx_vol, 0.f, 1.f, { 250.f, 160.f }));
     }
-
     void build_misc(CCLayer* p) {
         auto m = CCMenu::create(); m->setPosition({ 0.f, 0.f }); p->addChild(m);
-        p->addChild(label("FPS Bypass",     { 30.f, 240.f }));
+        p->addChild(label("FPS Bypass", { 30.f, 240.f }));
         m->addChild(toggle(&g_features.fps_bypass, menu_selector(ModMenuPopup::onToggle), { 400.f, 240.f }));
-        p->addChild(label("FPS Limit",      { 30.f, 200.f }));
+        p->addChild(label("FPS Limit", { 30.f, 200.f }));
         m->addChild(dropdown("FPS", { "30", "60", "120", "240", "Unlimited" },
             &g_features.fps_limit, { 300.f, 200.f }));
         p->addChild(label("Practice Music", { 30.f, 160.f }));
         m->addChild(toggle(&g_features.practice_music, menu_selector(ModMenuPopup::onToggle), { 400.f, 160.f }));
     }
-
     void build_bot(CCLayer* p) {
         m_macro_names = list_macros();
-
         m_status = CCLabelBMFont::create("idle", "bigFont.fnt");
         m_status->setScale(0.55f);
         m_status->setPosition({ 240.f, 260.f });
@@ -377,17 +371,20 @@ protected:
 
         auto rec = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Rec", "goldFont.fnt", "GJ_button_01.png", 0.7f),
-            this, menu_selector(ModMenuPopup::onRecord));
+            static_cast<cocos2d::CCObject*>(this),
+            menu_selector(ModMenuPopup::onRecord));
         rec->setPosition({ 120.f, 160.f }); m->addChild(rec);
 
         auto play = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Play", "goldFont.fnt", "GJ_button_01.png", 0.7f),
-            this, menu_selector(ModMenuPopup::onPlay));
+            static_cast<cocos2d::CCObject*>(this),
+            menu_selector(ModMenuPopup::onPlay));
         play->setPosition({ 240.f, 160.f }); m->addChild(play);
 
         auto stop = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Stop", "goldFont.fnt", "GJ_button_01.png", 0.7f),
-            this, menu_selector(ModMenuPopup::onStop));
+            static_cast<cocos2d::CCObject*>(this),
+            menu_selector(ModMenuPopup::onStop));
         stop->setPosition({ 360.f, 160.f }); m->addChild(stop);
 
         m_dropdown_lbl = CCLabelBMFont::create(
@@ -395,12 +392,13 @@ protected:
             "bigFont.fnt");
         m_dropdown_lbl->setScale(0.5f);
         auto dd = CCMenuItemSpriteExtra::create(
-            m_dropdown_lbl, this, menu_selector(ModMenuPopup::onDropdownCycle));
+            m_dropdown_lbl,
+            static_cast<cocos2d::CCObject*>(this),
+            menu_selector(ModMenuPopup::onDropdownCycle));
         dd->setPosition({ 240.f, 100.f }); m->addChild(dd);
         p->addChild(label("Macro select", { 30.f, 100.f }));
     }
 
-    // ---------- callbacks ----------
     void update_tab_visuals() {
         for (int i = 0; i < (int)m_tab_buttons.size(); i++) {
             m_tab_buttons[i]->setColor(i == m_active_tab ? ccWHITE : ccc3(150,150,150));
@@ -453,17 +451,16 @@ protected:
 public:
     static ModMenuPopup* create() {
         auto p = new ModMenuPopup();
-        if (p->init(480.f, 340.f)) { p->autorelease(); return p; }
+        if (p->init()) { p->autorelease(); return p; }
         delete p; return nullptr;
     }
 };
 
 // =============================================================
-//  KEYBINDS — mobile não tem teclado, deixa F7/F8/F9 no PC só
-//  Mobile: chamar ModMenuPopup::create() de um botão no menu do jogo
-//  (ex: adicionar um CCMenuItemSpriteExtra no MainMenu)
+//  KEYBINDS (PC only)
 // =============================================================
 #if !defined(GEODE_IS_ANDROID) && !defined(GEODE_IS_IOS)
+#include <Geode/modify/CCKeyboardDispatcher.hpp>
 class $modify(KeyDispHook, CCKeyboardDispatcher) {
     bool dispatchKeyboardMSG(enumKeyCodes key, bool down, bool repeat, double t) {
         if (down && !repeat) {
@@ -484,18 +481,19 @@ class $modify(KeyDispHook, CCKeyboardDispatcher) {
 #endif
 
 // =============================================================
-//  Mobile entry: botão no menu principal
+//  MOBILE: botão no MenuLayer
 // =============================================================
 #if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
-#include <Geode/modify/MenuLayer.hpp>
 class $modify(MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
         auto btn = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Menu", "goldFont.fnt", "GJ_button_01.png", 0.7f),
-            this, menu_selector(MenuLayer::onOpenMenu));
+            static_cast<cocos2d::CCObject*>(this),
+            menu_selector(MenuLayer::onOpenMenu));
         btn->setPosition({ 60.f, 60.f });
-        this->getChildByID("bottom-menu")->addChild(btn);
+        if (auto* bm = this->getChildByID("bottom-menu"))
+            bm->addChild(btn);
         return true;
     }
     void onOpenMenu(CCObject*) {
@@ -504,17 +502,6 @@ class $modify(MenuLayer) {
 };
 #endif
 
-// =============================================================
-//  LOAD
-// =============================================================
 $on_mod(Loaded) {
-    log::info("lunar_menu loaded — target: {}",
-#if defined(GEODE_IS_ANDROID)
-        "android-1.9.1"
-#elif defined(GEODE_IS_IOS)
-        "ios-1.9.1"
-#else
-        "pc-6.0.0"
-#endif
-    );
+    log::info("lunar_menu loaded");
 }
